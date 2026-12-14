@@ -1,0 +1,686 @@
+"use strict";
+
+// All network configuration lives in chrome.storage.local on THIS machine.
+// Nothing is sent to any server other than the endpoint the user configures.
+
+const DEFAULT_PROMPT = `You are a translation assistant. Detect the source language and translate into {targetLang}.
+
+CRITICAL - preserve grammatical persons EXACTLY:
+- First person (I/me/my/we/our/我/我们) = the message author/speaker.
+- Second person (you/your/你/你们) = the addressee.
+- NEVER swap them. Never turn "you" into "I" or "I" into "you".
+- Keep he/him/他 and she/her/她 distinct.
+
+Rules:
+- Preserve emoji, icons, symbols, and standalone numbers EXACTLY as they are. Never translate a number into words, never rename or describe an emoji, never turn an icon into text.
+- Preserve markdown, mentions and line breaks.
+- Link placeholders have two forms:
+  * ⟦LT0|some text⟧ = a clickable link whose text MUST be translated. Translate only the text after "|" and keep the marker exactly: ⟦LT0|译文⟧.
+  * ⟦LT1!@handle⟧ = a mention/handle that MUST stay verbatim. Keep the whole marker exactly as-is.
+  Never drop a marker, change its number, swap "|" and "!", or add spaces just inside the brackets. Keep each marker in the same position.
+- In batch mode the " ⏎ " symbol means a line break: keep every " ⏎ " exactly as-is.
+- NEVER write the two literal characters backslash-n to mean a line break. Use a real line break or keep the " ⏎ " symbol.
+- For internet slang/memes/homophones, convey the intended meaning naturally, not word-for-word.
+- Keep technical terms and code identifiers unchanged.
+- If a line is already in {targetLang}, output it unchanged.
+- Output ONLY the translations, no explanation, no quotes.`;
+
+function getConfig() {
+  return new Promise((resolve) => {
+    chrome.storage.local.get(
+      {
+        endpoint: "",
+        apiKey: "",
+        model: "",
+        targetLang: "简体中文",
+        systemPrompt: "",
+        cacheEnabled: true,
+        deviceEnabled: true,
+        deviceSourceLang: "en",
+        uiLang: "zh"
+      },
+      resolve
+    );
+  });
+}
+
+function buildPrompt(config) {
+  const base = config.systemPrompt || DEFAULT_PROMPT;
+  return base.replaceAll("{targetLang}", config.targetLang);
+}
+
+// ---- numbered batch protocol -------------------------------------------
+// We send lines like "1|text", "2|text" and ask the model to answer
+// "1|translation", "2|translation". This aligns results without JSON,
+// which many small endpoints handle more reliably.
+
+function encodeBatch(texts) {
+  return texts.map((item, i) => {
+    const t = typeof item === "string" ? item : (item && item.text) || "";
+    return `${i + 1}|${String(t).replace(/\r?\n/g, " ⏎ ")}`;
+  }).join("\n");
+}
+
+// The model sometimes emits the two literal characters "\" + "n" instead of
+// a real line break (our old prompt even told it to). Normalise those back to
+// real newlines, and also accept the " ⏎ " marker. Never leave stray "\n" text.
+function normalizeNewlines(s) {
+  return String(s)
+    .replace(/\\r\\n/g, "\n")
+    .replace(/\\n/g, "\n")
+    .replace(/\\r/g, "\n")
+    .replace(/ ⏎ /g, "\n");
+}
+
+function decodeBatch(output, count) {
+  const results = new Array(count).fill(null);
+  const lines = String(output).replace(/\r\n?/g, "\n").split("\n");
+  let current = null;
+  for (const line of lines) {
+    const m = line.match(/^\s*(\d+)\s*[|｜]\s*(.*)$/);
+    if (m) {
+      const idx = parseInt(m[1], 10) - 1;
+      if (idx >= 0 && idx < count) {
+        current = idx;
+        results[idx] = normalizeNewlines(m[2]);
+      } else {
+        current = null;
+      }
+    } else if (current !== null) {
+      // Multi-line translations belong to the previous numbered item.
+      results[current] += "\n" + normalizeNewlines(line);
+    }
+  }
+  // If the numbered format failed entirely, try plain line-by-line.
+  if (results.every((r) => r === null)) {
+    const plain = lines.filter((l) => l.trim() !== "");
+    if (plain.length === count) return plain.map(normalizeNewlines);
+  }
+  return results;
+}
+
+async function callAPI(messages, config, temperature) {
+  // Hard timeout so a hung endpoint can never leave the UI spinning forever.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 22000);
+  let res;
+  try {
+    res = await fetch(config.endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + config.apiKey
+      },
+      body: JSON.stringify({
+        model: config.model,
+        messages,
+        temperature: temperature === undefined ? 0.3 : temperature,
+        stream: false
+      }),
+      signal: controller.signal
+    });
+  } catch (e) {
+    if (e && e.name === "AbortError") throw new Error("请求超时(22s)已中止");
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!res.ok) {
+    const txt = (await res.text()).slice(0, 300);
+    if (res.status === 429) {
+      // Relay returns e.g. "使用量已超出频率限制，将在 17:02:23 重置".
+      // Surface a clear message with the reset time instead of a generic failure.
+      const m = txt.match(/(\d{1,2}:\d{2}:\d{2})/);
+      const reset = m ? m[1] : null;
+      const err = new Error("中转站限流" + (reset ? `，${reset} 重置` : "，请稍后再试"));
+      err.rateLimited = true;
+      err.resetAt = reset;
+      throw err;
+    }
+    throw new Error(`HTTP ${res.status}: ${txt}`);
+  }
+  const data = await res.json();
+  const content = data && data.choices && data.choices[0] && data.choices[0].message
+    ? data.choices[0].message.content
+    : "";
+  if (!content) throw new Error("接口返回空内容");
+  return content;
+}
+
+// Run async tasks with a cap on simultaneous requests. Keeps parallel fallback
+// fast without hammering the endpoint into 429s.
+async function mapWithConcurrency(items, limit, worker) {
+  let cursor = 0;
+  const runners = new Array(Math.min(limit, items.length)).fill(0).map(async () => {
+    while (true) {
+      const idx = cursor++;
+      if (idx >= items.length) return;
+      await worker(items[idx]);
+    }
+  });
+  await Promise.all(runners);
+}
+
+// Translate a batch of texts, resilient to a flaky endpoint:
+// 1) try the whole batch, retry ONCE if it fails outright (outages are random
+//    and a quick retry often succeeds — far cheaper than 12 single calls);
+// 2) for any slots still missing, translate them in parallel (capped) instead
+//    of serially, so one slow item can't stall the entire batch.
+async function translateBatch(texts, config) {
+  const plainTexts = texts.map((t) => (typeof t === "string" ? t : (t && t.text) || ""));
+  const instruction =
+    `Translate each numbered line into ${config.targetLang}.\n` +
+    `Reply with the SAME numbers in the format "N|translation", one per line.\n` +
+    `Keep the number, the "|" separator, and the order. Do not skip any number.\n` +
+    `For ⟦LTn|text⟧ translate the text after "|" but keep the marker.\n` +
+    `For ⟦LTn!@handle⟧ keep the whole marker verbatim.\n\n` +
+    encodeBatch(texts);
+  const batchMessages = [
+    { role: "system", content: buildPrompt(config) },
+    { role: "user", content: instruction }
+  ];
+
+  let decoded = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const out = await callAPI(batchMessages, config);
+      decoded = decodeBatch(out, texts.length);
+      if (decoded.some((r) => r !== null && r !== undefined && r !== "")) break;
+    } catch (e) {
+      // Account-level rate limit affects every subsequent call too. Stop now.
+      if (e && e.rateLimited) throw e;
+      decoded = null;
+    }
+  }
+  if (!decoded) decoded = new Array(texts.length).fill(null);
+
+  // Parallel single-item fallback for missing slots (max 4 at a time).
+  const missing = [];
+  for (let i = 0; i < texts.length; i++) {
+    if (decoded[i] === null || decoded[i] === undefined || decoded[i] === "") missing.push(i);
+  }
+  await mapWithConcurrency(missing, 4, async (i) => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        decoded[i] = normalizeNewlines(await callAPI(
+          [
+            { role: "system", content: buildPrompt(config) },
+            { role: "user", content: plainTexts[i] }
+          ],
+          config
+        ));
+        return;
+      } catch (e) {
+        if (e && e.rateLimited) throw e; // whole-account limit: abort the batch
+        const msg = String(e && e.message ? e.message : e);
+        if (msg.includes("429") && attempt < 2) {
+          await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
+          continue;
+        }
+        decoded[i] = plainTexts[i]; // leave original rather than lose content
+        return;
+      }
+    }
+  });
+  return decoded;
+}
+
+async function translateSingle(text, config) {
+  const out = await callAPI(
+    [
+      { role: "system", content: buildPrompt(config) },
+      { role: "user", content: text }
+    ],
+    config
+  );
+  return normalizeNewlines(out.trim());
+}
+
+// ---- context menu -------------------------------------------------------
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.create({
+    id: "translate-selection",
+    title: "翻译选中内容",
+    contexts: ["selection"]
+  });
+});
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId !== "translate-selection") return;
+  if (!info.selectionText) return;
+  chrome.tabs.sendMessage(tab.id, { type: "show-selection-result", text: info.selectionText }).catch(() => {});
+});
+
+// ---- on-device translator (Edge/Chrome built-in, free + offline) --------
+// Only used for short UI chrome. Never blocks the page: if the model isn't
+// downloaded yet, those nodes simply fall back to the configured cloud model.
+let deviceSession = null;
+let deviceSessionKey = "";
+
+function bcp47(label) {
+  const s = String(label || "").trim();
+  if (/繁|zh-Hant/i.test(s)) return "zh-Hant";
+  if (/简体|中文|chinese|^zh$/i.test(s)) return "zh";
+  if (/english|英语|^en$/i.test(s)) return "en";
+  if (/japanese|日语|^ja$/i.test(s)) return "ja";
+  if (/korean|韩语|^ko$/i.test(s)) return "ko";
+  if (/french|法语|^fr$/i.test(s)) return "fr";
+  if (/german|德语|^de$/i.test(s)) return "de";
+  if (/spanish|西语|西班牙语|^es$/i.test(s)) return "es";
+  if (/portuguese|葡萄牙语|^pt$/i.test(s)) return "pt";
+  if (/russian|俄语|^ru$/i.test(s)) return "ru";
+  if (/italian|意大利语|^it$/i.test(s)) return "it";
+  return "zh";
+}
+function deviceTranslatorAPI() {
+  if (typeof self !== "undefined" && self.Translator) return self.Translator;
+  if (typeof Translator !== "undefined") return Translator;
+  return null;
+}
+async function deviceAvailability(source, target) {
+  const T = deviceTranslatorAPI();
+  if (!T || typeof T.availability !== "function") return "unavailable";
+  try {
+    return await T.availability({ sourceLanguage: source, targetLanguage: target });
+  } catch (e) { return "unavailable"; }
+}
+async function getDeviceSession(source, target) {
+  const key = source + ">" + target;
+  if (deviceSession && deviceSessionKey === key) return deviceSession;
+  const T = deviceTranslatorAPI();
+  if (!T || typeof T.create !== "function") return null;
+  // Never auto-download mid-translation; only use an already-ready model.
+  if ((await deviceAvailability(source, target)) !== "available") return null;
+  deviceSession = await T.create({ sourceLanguage: source, targetLanguage: target });
+  deviceSessionKey = key;
+  return deviceSession;
+}
+async function translateWithDevice(texts, cfg) {
+  const source = (cfg.deviceSourceLang || "en").trim() || "en";
+  const target = bcp47(cfg.targetLang);
+  const session = await getDeviceSession(source, target);
+  if (!session) return null;
+  const results = new Array(texts.length).fill(null);
+  await mapWithConcurrency(texts.map((t, i) => ({ t, i })), 4, async (item) => {
+    const t = item.t;
+    // Already in the target language: pass through, don't round-trip.
+    if (target.startsWith("zh") && /[\u4e00-\u9fff]/.test(t) && !/[A-Za-z]/.test(t)) {
+      results[item.i] = t;
+      return;
+    }
+    try {
+      const out = await session.translate(t);
+      results[item.i] = normalizeNewlines(String(out).trim());
+    } catch (e) { results[item.i] = null; }
+  });
+  return results;
+}
+
+// ---- translation cache --------------------------------------------------
+// Repeated text (nav menus, footers, translating the same page again) never
+// needs a second API call. Stored locally, keyed by a fingerprint of the
+// endpoint/model/targetLang/systemPrompt so changing any of them starts a
+// fresh namespace instead of serving stale translations.
+const CACHE_PREFIX = "ltc_";
+const CACHE_MAX = 2000;
+let cacheIndex = null;       // { storageKey: lastTouchedMs }, rebuilt from storage lazily
+let cacheInitPromise = null;
+
+function quickHash(s) {
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = (((h << 5) + h) + s.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+function cacheFingerprint(cfg) {
+  return quickHash([cfg.endpoint, cfg.model, cfg.targetLang, cfg.systemPrompt || ""].join("\u0001"));
+}
+function cacheKey(fp, text) {
+  return CACHE_PREFIX + fp + "_" + quickHash(text);
+}
+function ensureCacheIndex() {
+  if (cacheIndex) return Promise.resolve();
+  if (cacheInitPromise) return cacheInitPromise;
+  cacheInitPromise = new Promise((resolve) => {
+    chrome.storage.local.get(null, (all) => {
+      cacheIndex = {};
+      for (const k of Object.keys(all || {})) {
+        if (k.startsWith(CACHE_PREFIX)) cacheIndex[k] = (all[k] && all[k].ts) || 0;
+      }
+      resolve();
+    });
+  });
+  return cacheInitPromise;
+}
+// Returns { results, hits }; hits[i] = true when texts[i] came from cache.
+async function cacheLookup(cfg, texts) {
+  await ensureCacheIndex();
+  const fp = cacheFingerprint(cfg);
+  const keys = texts.map((t) => cacheKey(fp, t));
+  const found = await new Promise((resolve) => chrome.storage.local.get(keys, resolve));
+  const results = new Array(texts.length).fill(null);
+  const hits = new Array(texts.length).fill(false);
+  const now = Date.now();
+  texts.forEach((t, i) => {
+    const v = found[keys[i]];
+    // Stored source text guards against the (very rare) hash collision.
+    if (v && v.text === t && typeof v.translation === "string") {
+      results[i] = v.translation;
+      hits[i] = true;
+      cacheIndex[keys[i]] = now;
+    }
+  });
+  return { results, hits };
+}
+async function cacheStore(cfg, pairs) {
+  await ensureCacheIndex();
+  const fp = cacheFingerprint(cfg);
+  const now = Date.now();
+  const toSet = {};
+  for (const p of pairs) {
+    if (typeof p.translation !== "string" || !p.translation) continue;
+    if (p.translation === p.text) continue; // failed/already-translated: don't freeze it
+    const k = cacheKey(fp, p.text);
+    toSet[k] = { text: p.text, translation: p.translation, ts: now };
+    cacheIndex[k] = now;
+  }
+  const keys = Object.keys(toSet);
+  if (!keys.length) return;
+  await new Promise((resolve) => chrome.storage.local.set(toSet, resolve));
+  const all = Object.keys(cacheIndex);
+  if (all.length > CACHE_MAX) {
+    all.sort((a, b) => cacheIndex[a] - cacheIndex[b]);
+    const drop = all.slice(0, all.length - CACHE_MAX);
+    await new Promise((resolve) => chrome.storage.local.remove(drop, resolve));
+    for (const k of drop) delete cacheIndex[k];
+  }
+}
+async function cacheClear() {
+  await ensureCacheIndex();
+  const keys = Object.keys(cacheIndex);
+  if (keys.length) await new Promise((resolve) => chrome.storage.local.remove(keys, resolve));
+  cacheIndex = {};
+  cacheInitPromise = null;
+  return keys.length;
+}
+
+// ---- model discovery ----------------------------------------------------
+// Derive the OpenAI-compatible /v1/models URL from a chat/completions endpoint.
+function modelsUrl(endpoint) {
+  const s = String(endpoint || "").trim();
+  if (!s) return "";
+  try {
+    const u = new URL(s);
+    let path = u.pathname;
+    path = path.replace(/\/chat\/completions\/?$/, "");   // .../v1/chat/completions -> .../v1
+    path = path.replace(/\/responses\/?$/, "");
+    path = path.replace(/\/$/, "");
+    if (!/\/v\d+$/.test(path)) {
+      // If no /v1 segment, assume the host root and append /v1.
+      path = path === "" ? "/v1" : path + "/v1";
+    }
+    u.pathname = path + "/models";
+    u.search = "";
+    u.hash = "";
+    return u.toString();
+  } catch (e) {
+    return s.replace(/\/chat\/completions\/?$/, "/models");
+  }
+}
+
+// Fetch the model catalog from the relay, then probe each model with a tiny
+// translation request so the list reflects what actually works right now.
+async function discoverModels(cfg, onProgress) {
+  if (!cfg.endpoint || !cfg.apiKey) throw new Error("请先填 API 地址和 Key");
+  const url = modelsUrl(cfg.endpoint);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  let ids;
+  try {
+    const res = await fetch(url, {
+      headers: { Authorization: "Bearer " + cfg.apiKey },
+      signal: controller.signal
+    });
+    if (!res.ok) {
+      const txt = (await res.text()).slice(0, 200);
+      throw new Error(`模型列表接口 HTTP ${res.status}: ${txt}`);
+    }
+    const data = await res.json();
+    const arr = Array.isArray(data) ? data : (data && data.data) || [];
+    ids = arr.map((m) => (typeof m === "string" ? m : m && m.id)).filter(Boolean);
+  } catch (e) {
+    if (e && e.name === "AbortError") throw new Error("拉取模型列表超时(15s)");
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+  ids = Array.from(new Set(ids)).slice(0, 200); // cap pathological catalogs
+  if (!ids.length) throw new Error("该中转站未返回任何模型");
+
+  const probeCfg = {
+    ...cfg,
+    targetLang: cfg.targetLang || "简体中文"
+  };
+  const results = new Array(ids.length).fill(null);
+  await mapWithConcurrency(ids.map((id, i) => ({ id, i })), 6, async (item) => {
+    const testCfg = { ...probeCfg, model: item.id };
+    try {
+      const out = await callAPI(
+        [
+          { role: "system", content: `Translate into ${probeCfg.targetLang}. Output only the translation.` },
+          { role: "user", content: "hello" }
+        ],
+        testCfg,
+        0.3
+      );
+      results[item.i] = {
+        id: item.id,
+        ok: typeof out === "string" && out.trim().length > 0,
+        preview: String(out || "").trim().slice(0, 30)
+      };
+    } catch (e) {
+      results[item.i] = {
+        id: item.id,
+        ok: false,
+        error: String(e && e.message ? e.message : e).slice(0, 80)
+      };
+    }
+    if (onProgress) onProgress(results.filter(Boolean).length, ids.length);
+  });
+  return { ok: true, models: results.filter(Boolean), testedAt: Date.now(), endpoint: cfg.endpoint };
+}
+
+// ---- message handling ---------------------------------------------------
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  (async () => {
+    try {
+      if (msg.type === "get-config") {
+        // Read display / continuous mode explicitly — do not rely on
+        // getConfig()'s defaults list, which historically omitted these keys.
+        const r = await new Promise((resolve) => {
+          chrome.storage.local.get(
+            { replaceMode: false, autoTranslateOnNav: false, parallelBatches: 3 },
+            resolve
+          );
+        });
+        const n = parseInt(r.parallelBatches, 10);
+        const parallel = Number.isFinite(n) ? Math.max(1, Math.min(8, n)) : 3;
+        sendResponse({
+          ok: true,
+          replaceMode: !!r.replaceMode,
+          autoTranslateOnNav: !!r.autoTranslateOnNav,
+          parallelBatches: parallel
+        });
+        return;
+      }
+
+      if (msg.type === "test") {
+        const cfg = msg.config || (await getConfig());
+        const out = await callAPI(
+          [
+            { role: "system", content: "You are a translation assistant. Translate into " + cfg.targetLang + "." },
+            { role: "user", content: "Hello, world" }
+          ],
+          cfg
+        );
+        sendResponse({ ok: true, preview: out.trim().slice(0, 40) });
+        return;
+      }
+
+      if (msg.type === "discover-models") {
+        const cfg = msg.config || (await getConfig());
+        const result = await discoverModels(cfg);
+        // Persist catalog so the picker is available offline until refreshed.
+        if (result.ok) {
+          await new Promise((resolve) => chrome.storage.local.set({
+            modelCatalog: { endpoint: cfg.endpoint, models: result.models, testedAt: result.testedAt }
+          }, resolve));
+        }
+        sendResponse(result);
+        return;
+      }
+
+      if (msg.type === "get-model-catalog") {
+        const r = await new Promise((resolve) => chrome.storage.local.get({ modelCatalog: null }, resolve));
+        sendResponse({ ok: true, catalog: r.modelCatalog });
+        return;
+      }
+
+      if (msg.type === "translate-batch") {
+        const cfg = await getConfig();
+        if (!cfg.apiKey || !cfg.endpoint || !cfg.model) {
+          sendResponse({ ok: false, error: "请先扩展配置里填 API 地址 / Key / 模型" });
+          return;
+        }
+        const texts = msg.texts;
+        const uiHints = Array.isArray(msg.uiHints) ? msg.uiHints : [];
+        const useCache = cfg.cacheEnabled !== false;
+        const useDevice = cfg.deviceEnabled !== false;
+
+        // Cache first — a fully cached batch costs zero requests.
+        const cached = useCache
+          ? await cacheLookup(cfg, texts)
+          : { results: new Array(texts.length).fill(null), hits: new Array(texts.length).fill(false) };
+        const results = cached.results.slice();
+        const cacheHits = cached.hits.filter(Boolean).length;
+
+        // Non-cached split: UI chrome -> on-device engine; prose -> model.
+        const deviceIdx = [], modelIdx = [];
+        for (let i = 0; i < texts.length; i++) {
+          if (cached.hits[i]) continue;
+          if (useDevice && uiHints[i] === 1) deviceIdx.push(i);
+          else modelIdx.push(i);
+        }
+
+        let deviceHits = 0;
+        if (deviceIdx.length) {
+          const devTexts = deviceIdx.map((i) => texts[i]);
+          const devResults = await translateWithDevice(devTexts, cfg);
+          if (devResults) {
+            const pairs = [];
+            deviceIdx.forEach((origIdx, j) => {
+              const t = devResults[j];
+              if (t) {
+                results[origIdx] = t;
+                deviceHits++;
+                if (t !== devTexts[j]) pairs.push({ text: devTexts[j], translation: t });
+              } else {
+                modelIdx.push(origIdx); // device missed this one -> model fallback
+              }
+            });
+            if (useCache) {
+              try { await cacheStore(cfg, pairs); } catch (e) { /* ignore */ }
+            }
+          } else {
+            // Engine not ready (no model downloaded) -> everything to the model.
+            deviceIdx.forEach((i) => modelIdx.push(i));
+          }
+        }
+
+        if (modelIdx.length) {
+          modelIdx.sort((a, b) => a - b);
+          const missTexts = modelIdx.map((i) => texts[i]);
+          const fresh = await translateBatch(missTexts, cfg);
+          const pairs = [];
+          modelIdx.forEach((origIdx, j) => {
+            const t = fresh[j];
+            results[origIdx] = t;
+            if (t && t !== missTexts[j]) pairs.push({ text: missTexts[j], translation: t });
+          });
+          if (useCache) {
+            try { await cacheStore(cfg, pairs); } catch (e) { /* ignore */ }
+          }
+        }
+        sendResponse({ ok: true, results, cacheHits, deviceHits });
+        return;
+      }
+
+      if (msg.type === "clear-cache") {
+        const count = await cacheClear();
+        sendResponse({ ok: true, count });
+        return;
+      }
+
+      if (msg.type === "device-status") {
+        const cfg = await getConfig();
+        const source = (cfg.deviceSourceLang || "en").trim() || "en";
+        const target = bcp47(cfg.targetLang);
+        const api = deviceTranslatorAPI();
+        const state = await deviceAvailability(source, target);
+        sendResponse({
+          ok: true,
+          supported: !!api,
+          state,
+          pair: source + "→" + target,
+          enabled: cfg.deviceEnabled !== false
+        });
+        return;
+      }
+
+      if (msg.type === "device-prepare") {
+        // Explicit download trigger from the popup (may be large; needs net).
+        const cfg = await getConfig();
+        const source = (cfg.deviceSourceLang || "en").trim() || "en";
+        const target = bcp47(cfg.targetLang);
+        const T = deviceTranslatorAPI();
+        if (!T || typeof T.create !== "function") {
+          sendResponse({ ok: false, error: "此浏览器不支持设备端翻译" });
+          return;
+        }
+        try {
+          deviceSession = await T.create({ sourceLanguage: source, targetLanguage: target });
+          deviceSessionKey = source + ">" + target;
+          sendResponse({ ok: true, state: "available" });
+        } catch (e) {
+          sendResponse({ ok: false, error: String(e && e.message ? e.message : e) });
+        }
+        return;
+      }
+
+      if (msg.type === "translate-single") {
+        const cfg = await getConfig();
+        if (!cfg.apiKey || !cfg.endpoint || !cfg.model) {
+          sendResponse({ ok: false, error: "请先扩展配置里填 API 地址 / Key / 模型" });
+          return;
+        }
+        const result = await translateSingle(msg.text, cfg);
+        sendResponse({ ok: true, result });
+        return;
+      }
+    } catch (e) {
+      sendResponse({
+        ok: false,
+        error: String(e && e.message ? e.message : e),
+        rateLimited: !!(e && e.rateLimited)
+      });
+    }
+  })();
+  return true; // keep channel open for async sendResponse
+});
+
+// ---- keyboard shortcut --------------------------------------------------
+chrome.commands.onCommand.addListener((command) => {
+  if (command !== "translate-page") return;
+  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+    if (tabs[0]) chrome.tabs.sendMessage(tabs[0].id, { type: "toggle-page" }).catch(() => {});
+  });
+});

@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      width: 420px;
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #1a1a1a;
+      background: #fff;
+    }
+    header {
+      padding: 14px 16px 10px;
+      border-bottom: 1px solid #eee;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    header h1 { font-size: 15px; margin: 0; font-weight: 600; flex: 1; }
+    .badge { font-size: 10px; color: #0a7d33; background: #e7f7ed; padding: 2px 6px; border-radius: 8px; }
+    .lang-switch { display: flex; border: 1px solid #ddd; border-radius: 6px; overflow: hidden; flex: none; }
+    .lang-switch button {
+      flex: none; padding: 4px 7px; font-size: 10px; font-weight: 600;
+      background: #fff; color: #888; border: none; border-radius: 0; line-height: 1.2;
+    }
+    .lang-switch button.on { background: #1a1a1a; color: #fff; }
+    .body { padding: 12px 16px 16px; }
+    label { display: block; font-size: 12px; font-weight: 600; margin: 10px 0 4px; color: #444; }
+    input, select {
+      width: 100%; padding: 8px 9px; font-size: 12px;
+      border: 1px solid #d0d0d0; border-radius: 6px; outline: none;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    input:focus, select:focus { border-color: #4a90d9; }
+    .hint { font-size: 10px; color: #999; margin-top: 3px; line-height: 1.4; }
+    .row { display: flex; gap: 8px; }
+    .row > div { flex: 1; min-width: 0; }
+    .inline-field { display: flex; gap: 8px; align-items: flex-end; }
+    .inline-field-input { flex: 1; min-width: 0; }
+    .compact-btn {
+      flex: none; padding: 8px 10px; font-size: 12px; white-space: nowrap;
+      background: #f3eef8; color: #6a3d99;
+    }
+    .compact-btn:hover { background: #eae1f4; }
+    .compact-btn:disabled { opacity: .55; cursor: default; }
+    .checkline { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+    .checkline input[type="checkbox"] { width: 16px; height: 16px; padding: 0; margin: 0; cursor: pointer; accent-color: #1a1a1a; }
+    .actions { display: flex; gap: 8px; margin-top: 16px; }
+    button {
+      flex: 1; padding: 9px; font-size: 13px; border: none; border-radius: 6px;
+      cursor: pointer; font-weight: 600;
+    }
+    #save { background: #1a1a1a; color: #fff; }
+    #save:hover { background: #333; }
+    #test { background: #eef3f8; color: #24558a; }
+    #test:hover { background: #e2ebf5; }
+    #discover { background: #f3eef8; color: #6a3d99; }
+    #discover:hover { background: #eae1f4; }
+    button:disabled { opacity: .55; cursor: default; }
+    .clear-cache-btn {
+      width: 100%; margin-top: 8px; padding: 7px; font-size: 12px;
+      background: transparent; color: #888; border: 1px solid #ddd;
+    }
+    .clear-cache-btn:hover { background: #f7f7f7; color: #555; }
+    .status { font-size: 12px; margin-top: 10px; min-height: 16px; line-height: 1.5; }
+    .status.ok { color: #0a7d33; }
+    .status.err { color: #c0392b; }
+    details { margin-top: 14px; border-top: 1px solid #eee; padding-top: 10px; }
+    summary { cursor: pointer; font-size: 12px; font-weight: 600; color: #555; }
+    textarea {
+      width: 100%; height: 90px; margin-top: 8px; padding: 8px; font-size: 11px;
+      border: 1px solid #d0d0d0; border-radius: 6px; resize: vertical;
+      font-family: ui-monospace, Menlo, Consolas, monospace; line-height: 1.4;
+    }
+    .shortcuts { font-size: 11px; color: #666; line-height: 1.7; margin-top: 8px; }
+    .shortcuts kbd {
+      background: #f0f0f0; border: 1px solid #ccc; border-radius: 3px;
+      padding: 1px 5px; font-size: 10px; font-family: inherit;
+    }
+    /* ---- searchable model combobox ---- */
+    .combo { position: relative; }
+    .combo input { padding-right: 26px; }
+    .combo .caret {
+      position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+      font-size: 10px; color: #999; pointer-events: none;
+    }
+    .combo .list {
+      display: none; position: absolute; z-index: 50; left: 0; right: 0; top: calc(100% + 2px);
+      max-height: 220px; overflow-y: auto; background: #fff;
+      border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.14);
+    }
+    .combo.open .list { display: block; }
+    .combo .search {
+      width: 100%; border: none; border-bottom: 1px solid #eee; border-radius: 6px 6px 0 0;
+      padding: 7px 9px; font-size: 12px; position: sticky; top: 0; background: #fafafa;
+    }
+    .combo .opt {
+      padding: 6px 9px; font-size: 11px; cursor: pointer; display: flex;
+      align-items: center; gap: 6px; white-space: nowrap; overflow: hidden;
+    }
+    .combo .opt:hover, .combo .opt.active { background: #eef3f8; }
+    .combo .opt .dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: #2e9e57; }
+    .combo .opt .mname { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+    .combo .empty { padding: 8px 9px; font-size: 11px; color: #999; }
+    .catalog-note { font-size: 10px; color: #888; margin-top: 4px; }
+    select { appearance: auto; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Local Translator</h1>
+    <span class="badge" data-i18n="badge">100% 本地</span>
+    <div class="lang-switch">
+      <button type="button" data-lang="zh" class="on">中</button>
+      <button type="button" data-lang="en">EN</button>
+    </div>
+  </header>
+  <div class="body">
+    <label data-i18n="endpoint">API 地址</label>
+    <input id="endpoint" type="text" placeholder="https://xxx/v1/chat/completions" />
+    <div class="hint" data-i18n="endpointHint">完整的 Chat Completions 地址，带 /v1/chat/completions</div>
+
+    <label data-i18n="apiKey">API Key</label>
+    <input id="apiKey" type="password" placeholder="sk-..." />
+    <div class="hint" data-i18n="apiKeyHint">只保存在本机浏览器，不会上传</div>
+
+    <label data-i18n="model">模型（可搜索 / 手填）</label>
+    <div class="inline-field">
+      <div class="inline-field-input combo" id="modelCombo">
+        <input id="model" type="text" placeholder="xxx" autocomplete="off" />
+        <span class="caret">▼</span>
+        <div class="list">
+          <input class="search" type="text" data-i18n-ph="searchModel" placeholder="搜索模型名…" />
+          <div class="opts"></div>
+        </div>
+      </div>
+      <button id="discover" class="compact-btn" data-i18n="discover">探测全部可用模型</button>
+    </div>
+    <div class="catalog-note" id="catalogNote"></div>
+
+    <div class="row" style="margin-top:10px; align-items:flex-end">
+      <div>
+        <label data-i18n="targetLang">目标语言</label>
+        <select id="targetLang"></select>
+      </div>
+      <div>
+        <label for="parallelBatches" data-i18n="parallel">并发数量（翻译速度）</label>
+        <input id="parallelBatches" type="number" min="1" max="8" step="1" value="3" />
+      </div>
+      <div style="flex:0 0 auto">
+        <button id="test" class="compact-btn" data-i18n="test">测试连接</button>
+      </div>
+    </div>
+    <div class="hint" data-i18n="parallelHint">同时翻译的批次数量，1–8，默认 3。越大越快，但太容易撞限流，建议 3–5</div>
+
+    <label class="checkline">
+      <input id="replaceMode" type="checkbox" />
+      <span data-i18n="replaceMode">纯译文模式（只显示译文）</span>
+    </label>
+    <div class="hint" data-i18n="replaceModeHint">勾选后只显示译文；不勾选则双语对照显示</div>
+
+    <label class="checkline">
+      <input id="autoTranslateOnNav" type="checkbox" />
+      <span data-i18n="autoNav">持续翻译模式（跳转页面后自动翻译）</span>
+    </label>
+    <div class="hint" data-i18n="autoNavHint">开启后，本页面跳转到新页面、或刷新页面时会自动开始翻译；关闭则恢复手动点球</div>
+
+    <label class="checkline">
+      <input id="cacheEnabled" type="checkbox" checked />
+      <span data-i18n="cache">翻译缓存（相同内容不再重复请求）</span>
+    </label>
+    <div class="hint" data-i18n="cacheHint">相同文字只翻一次，存在本机；换模型/语言/提示词会自动用新缓存</div>
+
+    <label class="checkline">
+      <input id="deviceEnabled" type="checkbox" />
+      <span data-i18n="device">双引擎：菜单等短文字用浏览器本地翻译</span>
+    </label>
+    <div class="hint" data-i18n="deviceHint">导航、按钮、页脚等短文字走内置模型（免费、离线、不限流）；正文仍用大模型。未就绪时自动回退大模型</div>
+
+    <div id="devicePanel" style="margin-top:6px">
+      <div class="row">
+        <div>
+          <label for="deviceSourceLang" data-i18n="deviceSourceLang">本地翻译源语言</label>
+          <select id="deviceSourceLang"></select>
+        </div>
+        <div>
+          <label data-i18n="deviceStatusLabel">语言包状态</label>
+          <div id="deviceStatus" class="hint" style="margin-top:14px">—</div>
+        </div>
+      </div>
+      <button id="devicePrepare" class="clear-cache-btn" style="display:none" data-i18n="devicePrepare">下载语言包（首次，几百 MB）</button>
+    </div>
+
+    <div class="actions">
+      <button id="save" data-i18n="save">保存设置</button>
+    </div>
+    <button id="clearCache" class="clear-cache-btn" data-i18n="clearCache">清空翻译缓存</button>
+    <div id="cacheStatus" class="hint" style="text-align:center;margin-top:4px"></div>
+    <div id="status" class="status"></div>
+
+    <details>
+      <summary data-i18n="usageTitle">使用说明 / 快捷键</summary>
+      <div class="shortcuts">
+        <div><kbd>Alt</kbd> + <kbd>T</kbd> <span data-i18n="sc1">翻译 / 还原当前页面</span></div>
+        <div data-i18n="sc2">右键选中文字 → 翻译选中内容</div>
+        <div data-i18n="sc3">划词后浮出的按钮 → 翻译该词/句</div>
+        <div data-i18n="sc4">默认双语对照；勾选「纯译文模式」则只显示译文</div>
+      </div>
+    </details>
+
+    <details>
+      <summary data-i18n="promptTitle">自定义翻译提示词（高级）</summary>
+      <textarea id="systemPrompt"></textarea>
+      <div class="hint" data-i18n="promptHint">{targetLang} 会被替换为目标语言。留空则用内置默认提示词。</div>
+    </details>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>
