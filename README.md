@@ -66,16 +66,16 @@ A local-only browser extension that translates webpages through **any OpenAI-com
 
 | Action | Effect |
 |---|---|
-| Click the floating **译** button on the right edge | Translate the whole page |
-| Click the button while it's spinning | Stop remaining work; **already-translated parts stay** (button turns orange **原**) |
-| Click the orange **原** button | Restore the original text |
+| Click the floating **T** button on the right edge | Translate the whole page |
+| Click the button while it's spinning | Stop remaining work; **already-translated parts stay** (button turns orange **↩**) |
+| Click the orange **↩** button | Restore the original text |
 | `Alt` + `T` | Same as clicking the button |
 | Right-click selected text → translate selection | Translate the selected words |
 | Select text → click the floating "Translate" button | Translate the selection |
 | Extension icon → Test connection | Verify the endpoint / key / model |
 | Extension icon → Discover all available models | Probe the endpoint and build a searchable model dropdown |
 
-The floating button sits at the **vertical center of the right edge**: **译** when idle, a spinner while working, orange **原** when done (click to restore). Translations appear under the original with an orange left border.
+The floating button sits at the **vertical center of the right edge**: **T** when idle, a spinner while working, orange **↩** when done (click to restore). Translations appear under the original with an orange left border. In Chinese UI mode the button reads **译 / 原** instead — it follows the language switch in the settings panel.
 
 **Starts from where you are**: clicking the button translates the currently visible area first, then continues to the bottom of the page, then back to the top. Scroll into the middle of an article and click — you'll see your content translated immediately.
 

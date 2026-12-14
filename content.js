@@ -1,6 +1,6 @@
 "use strict";
 
-const LT_VERSION = "2026-12-14d-i18n"; // i18n UI + language dropdowns, no fallback tier
+const LT_VERSION = "2026-12-14e-page-i18n"; // on-page fab/bubble/toast follow UI language
 console.info("[Local Translator] content.js build " + LT_VERSION + " loaded");
 
 // Runs in every page. Collects translatable TEXT NODES, asks the background
@@ -13,6 +13,53 @@ const MIN_LEN = 2;            // per-node: allow short words like "Edit"
 const MAX_LEN = 1200;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// --- on-page UI strings (follow the popup's language switch) -------------
+// The floating ball and selection bubble live in the page, not the popup, so
+// they need their own tiny dictionary keyed off storage.local.uiLang.
+const PAGE_I18N = {
+  zh: {
+    fabIdle: "译", fabTranslated: "原",
+    fabIdleTitle: "点击翻译整个网页", fabTranslatedTitle: "已翻译 · 点击还原原文",
+    bubble: "翻译", bubbleDone: "已翻译", bubbleRetry: "重试",
+    fail: "失败：", unknown: "未知错误",
+    stale: "扩展刚更新，请刷新页面后再翻译",
+    noBlocks: "没有找到可翻译的段落",
+    starting: (n) => `从当前位置开始翻译 ${n} 处...`,
+    cacheNote: (n) => `，${n} 处走缓存`, deviceNote: (n) => `，${n} 处本地翻译`,
+    rateLimitFallback: "接口限流",
+    rateLimited: (msg, done, note) => `${msg}，已暂停（已翻 ${done} 处${note}）`,
+    failed: (done, bad, note) => `完成 ${done} 处，${bad} 处失败${note}`,
+    done: (n, note) => `翻译完成：${n} 处${note}`,
+    stopped: "已停止，保留已翻译部分", restored: "已还原原文"
+  },
+  en: {
+    fabIdle: "T", fabTranslated: "↩",
+    fabIdleTitle: "Click to translate the whole page", fabTranslatedTitle: "Translated · click to restore original",
+    bubble: "Translate", bubbleDone: "Done", bubbleRetry: "Retry",
+    fail: "Error: ", unknown: "Unknown error",
+    stale: "Extension just updated — reload the page to translate",
+    noBlocks: "No translatable text found",
+    starting: (n) => `Translating ${n} blocks from here...`,
+    cacheNote: (n) => `, ${n} from cache`, deviceNote: (n) => `, ${n} on-device`,
+    rateLimitFallback: "Endpoint rate limit",
+    rateLimited: (msg, done, note) => `${msg}, paused (${done} done${note})`,
+    failed: (done, bad, note) => `${done} done, ${bad} failed${note}`,
+    done: (n, note) => `Translated ${n} blocks${note}`,
+    stopped: "Stopped, translated parts kept", restored: "Original restored"
+  }
+};
+let pageLang = "zh";
+let pageT = PAGE_I18N.zh;
+function applyPageLang(lang) {
+  pageLang = lang === "en" ? "en" : "zh";
+  pageT = PAGE_I18N[pageLang];
+  if (fab) setFabState(translatedNodes.size > 0 ? "translated" : "idle");
+  if (bubble && bubble.querySelector(".lt-bubble-btn")) {
+    bubble.querySelector(".lt-bubble-btn").textContent = pageT.bubble;
+  }
+}
+// (storage hookup is at the end of this file, after fab/bubble are declared)
 
 // node -> { original:string, mode:"replace"|"bilingual", span?:HTMLElement }
 let translatedNodes = new Map();
@@ -226,19 +273,19 @@ async function translatePage(auto = false) {
   if (busy) return "busy";
   const cfg = await readConfig();
   if (!cfg) {
-    if (!auto) showToast("扩展刚更新，请刷新页面后再翻译", 3500);
+    if (!auto) showToast(pageT.stale, 3500);
     return "no-config";
   }
   const mode = cfg.replaceMode ? "replace" : "bilingual";
   const nodes = collectNodes();
   if (nodes.length === 0) {
-    if (!auto) showToast("没有找到可翻译的段落");
+    if (!auto) showToast(pageT.noBlocks);
     return "no-blocks";
   }
   const myRun = ++runId;
   busy = true;
   setFabState("busy");
-  showToast(`[${LT_VERSION}] 从当前位置开始翻译 ${nodes.length} 处...`, 2000);
+  showToast(`[${LT_VERSION}] ${pageT.starting(nodes.length)}`, 2000);
 
   let done = 0;
   let failed = 0;
@@ -271,7 +318,7 @@ async function translatePage(auto = false) {
         if (myRun !== runId) { cancelled = true; return; }
         if (res && res.rateLimited) {
           rateLimited = true;
-          limitMessage = res.error || "中转站限流";
+          limitMessage = res.error || pageT.rateLimitFallback;
           return;
         } else if (res && res.ok && Array.isArray(res.results)) {
           batch.forEach((node, j) => {
@@ -293,10 +340,10 @@ async function translatePage(auto = false) {
   if (cancelled || myRun !== runId) return "cancelled";
   busy = false;
   setFabState(translatedNodes.size > 0 ? "translated" : "idle");
-  const hitNote = `${cacheHits ? `，${cacheHits} 处走缓存` : ""}${deviceHits ? `，${deviceHits} 处本地翻译` : ""}`;
-  if (rateLimited) showToast(`${limitMessage}，已暂停（已翻 ${done} 处${hitNote}）`, 6000);
-  else if (failed > 0) showToast(`完成 ${done} 处，${failed} 处失败${hitNote}`, 4000);
-  else showToast(`翻译完成：${done} 处${hitNote}`, 2500);
+  const hitNote = `${cacheHits ? pageT.cacheNote(cacheHits) : ""}${deviceHits ? pageT.deviceNote(deviceHits) : ""}`;
+  if (rateLimited) showToast(pageT.rateLimited(limitMessage, done, hitNote), 6000);
+  else if (failed > 0) showToast(pageT.failed(done, failed, hitNote), 4000);
+  else showToast(pageT.done(done, hitNote), 2500);
   return "done";
 }
 
@@ -305,7 +352,7 @@ function cancelTranslation(notify, keepTranslations) {
   busy = false;
   if (!keepTranslations) restoreAll();
   setFabState(translatedNodes.size > 0 ? "translated" : "idle");
-  if (notify) showToast("已停止，保留已翻译部分", 1500);
+  if (notify) showToast(pageT.stopped, 1500);
 }
 
 function togglePage() {
@@ -316,7 +363,7 @@ function togglePage() {
   if (translatedNodes.size > 0) {
     restoreAll();
     setFabState("idle");
-    showToast("已还原原文", 1500);
+    showToast(pageT.restored, 1500);
   } else {
     translatePage();
   }
@@ -334,11 +381,11 @@ function setFabState(state) {
     label.textContent = "";
   } else if (state === "translated") {
     fab.classList.add("lt-state-translated");
-    label.textContent = "原";
-    fab.title = "已翻译 · 点击还原原文";
+    label.textContent = pageT.fabTranslated;
+    fab.title = pageT.fabTranslatedTitle;
   } else {
-    label.textContent = "译";
-    fab.title = "点击翻译整个网页";
+    label.textContent = pageT.fabIdle;
+    fab.title = pageT.fabIdleTitle;
   }
 }
 
@@ -347,13 +394,20 @@ function createFab() {
   fab = document.createElement("div");
   fab.className = "lt-fab";
   fab.setAttribute("data-lt-skip", "1");
-  fab.title = "点击翻译整个网页";
-  fab.innerHTML = '<span class="lt-fab-label">译</span>';
+  fab.title = pageT.fabIdleTitle;
+  fab.innerHTML = '<span class="lt-fab-label"></span>';
   fab.addEventListener("click", (e) => {
     e.stopPropagation();
     togglePage();
   });
   (document.body || document.documentElement).appendChild(fab);
+  // Read the language synchronously-ish before first paint; the storage hookup
+  // at the end also calls applyPageLang for popup switches and late responses.
+  try {
+    chrome.storage.local.get({ uiLang: "zh" }, (r) => {
+      if (r.uiLang === "en") applyPageLang("en");
+    });
+  } catch (e) { /* stay zh */ }
   setFabState("idle");
 }
 
@@ -400,8 +454,9 @@ function ensureBubble() {
   bubble = document.createElement("div");
   bubble.className = "lt-bubble";
   bubble.innerHTML =
-    '<button class="lt-bubble-btn" data-lt-skip>翻译</button>' +
+    '<button class="lt-bubble-btn" data-lt-skip></button>' +
     '<div class="lt-bubble-result" data-lt-skip></div>';
+  bubble.querySelector(".lt-bubble-btn").textContent = pageT.bubble;
   document.body.appendChild(bubble);
   bubble.querySelector(".lt-bubble-btn").addEventListener("click", async (e) => {
     e.stopPropagation();
@@ -414,14 +469,14 @@ function ensureBubble() {
       const res = await chrome.runtime.sendMessage({ type: "translate-single", text: selectionText });
       if (res && res.ok) {
         result.textContent = res.result;
-        btn.textContent = "已翻译";
+        btn.textContent = pageT.bubbleDone;
       } else {
-        result.textContent = "失败：" + (res && res.error ? res.error : "未知错误");
-        btn.textContent = "重试";
+        result.textContent = pageT.fail + (res && res.error ? res.error : pageT.unknown);
+        btn.textContent = pageT.bubbleRetry;
       }
     } catch (err) {
-      result.textContent = "失败：" + String(err);
-      btn.textContent = "重试";
+      result.textContent = pageT.fail + String(err);
+      btn.textContent = pageT.bubbleRetry;
     }
   });
   return bubble;
@@ -430,7 +485,7 @@ function ensureBubble() {
 function positionBubble(x, y) {
   ensureBubble();
   bubble.querySelector(".lt-bubble-result").textContent = "";
-  bubble.querySelector(".lt-bubble-btn").textContent = "翻译";
+  bubble.querySelector(".lt-bubble-btn").textContent = pageT.bubble;
   bubble.style.left = Math.min(x + 8, window.scrollX + window.innerWidth - 180) + "px";
   bubble.style.top = Math.max(window.scrollY + 4, y - 34) + "px";
   bubble.style.display = "flex";
@@ -498,3 +553,11 @@ function showToast(msg, ms) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { toastEl.style.display = "none"; }, ms || 2200);
 }
+
+// --- follow the popup's language switch ---------------------------------
+try {
+  chrome.storage.local.get({ uiLang: "zh" }, (r) => applyPageLang(r.uiLang));
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && changes.uiLang) applyPageLang(changes.uiLang.newValue);
+  });
+} catch (e) { /* storage unavailable: stay zh */ }
