@@ -1,6 +1,6 @@
 "use strict";
 
-const LT_VERSION = "2026-12-14e-page-i18n"; // on-page fab/bubble/toast follow UI language
+const LT_VERSION = "2026-12-15a-langname-fix"; // local fast-path for language-name fields
 console.info("[Local Translator] content.js build " + LT_VERSION + " loaded");
 
 // Runs in every page. Collects translatable TEXT NODES, asks the background

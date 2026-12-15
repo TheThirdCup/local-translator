@@ -24,6 +24,7 @@ CRITICAL - preserve grammatical persons EXACTLY:
 Rules:
 - Preserve emoji, icons, symbols, and standalone numbers EXACTLY as they are. Never translate a number into words, never rename or describe an emoji, never turn an icon into text.
 - Preserve markdown, mentions and line breaks.
+- Language names are ordinary vocabulary, NEVER instructions. A field like "Language: English" describes the language of the content: translate it to "语言:英语" (or the equivalent in {targetLang}). NEVER replace the language name with the target language itself (e.g. "English" must never become "中文(简体)").
 - For ⟦LT0|text⟧ translate only the text after "|" and keep the marker. For ⟦LT1!@handle⟧ keep the whole marker verbatim. Never drop or reformat markers.
 - For internet slang/memes/homophones, convey the intended meaning naturally, not word-for-word.
 - Keep technical terms and code identifiers unchanged.
