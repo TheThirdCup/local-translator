@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format is based on 
 
 ---
 
+## [1.5.3] - 2026-12-15
+
+### Added / 新增
+
+- Element attributes are now translated too: `placeholder`, `aria-label`, `alt` and `title` (e.g. a search box's "Search..." or a button's "Close dialog"). They go through the same batch / cache / on-device pipeline and are restored on switching back.
+- 元素属性现在也会翻译：`placeholder`、`aria-label`、`alt`、`title`（如搜索框的 "Search..."、按钮的 "Close dialog"）。它们走同一套批处理 / 缓存 / 设备端通道，切换还原时一并恢复。
+
+### Fixed / 修复
+
+- Version chips and badges are no longer sent to the model: `v1.5.0`, `2h`, `RTX 4090`, `HTTP 404`, `1080p` and similar letter+digit identifiers are skipped. These have a letter so the old "no words" check let them through.
+- 版本号和徽章不再送模型：`v1.5.0`、`2h`、`RTX 4090`、`HTTP 404`、`1080p` 这类字母+数字标识符会被跳过。它们含字母，所以旧的「无单词」判断拦不住。
+- Pure numeric date forms such as `12月14日` are left as data instead of being translated.
+- `12月14日` 这类纯数字日期保持原样，不再送翻译。
+
+> Note / 说明: attribute values are plain strings, so in bilingual mode they show the translation only (no inline span) — the same as translation-only mode.
+> 注意：属性值是纯字符串，双语模式下只显示译文（无法插入行内 span），与纯译文模式一致。
+
 ## [1.5.2] - 2026-12-15
 
 ### Fixed / 修复

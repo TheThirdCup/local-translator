@@ -1,6 +1,6 @@
 "use strict";
 
-const LT_VERSION = "2026-12-15a-langname-fix"; // local fast-path for language-name fields
+const LT_VERSION = "2026-12-15b-attrs-identifiers"; // translate placeholder/aria-label/alt/title; skip version/time/model tokens
 console.info("[Local Translator] content.js build " + LT_VERSION + " loaded");
 
 // Runs in every page. Collects translatable TEXT NODES, asks the background
@@ -54,7 +54,7 @@ let pageT = PAGE_I18N.zh;
 function applyPageLang(lang) {
   pageLang = lang === "en" ? "en" : "zh";
   pageT = PAGE_I18N[pageLang];
-  if (fab) setFabState(translatedNodes.size > 0 ? "translated" : "idle");
+  if (fab) setFabState(hasTranslations() ? "translated" : "idle");
   if (bubble && bubble.querySelector(".lt-bubble-btn")) {
     bubble.querySelector(".lt-bubble-btn").textContent = pageT.bubble;
   }
@@ -63,6 +63,11 @@ function applyPageLang(lang) {
 
 // node -> { original:string, mode:"replace"|"bilingual", span?:HTMLElement }
 let translatedNodes = new Map();
+// Element attributes are not text nodes — the walker never sees them. Keep a
+// parallel record so placeholder/aria-label/alt/title get translated too and
+// are restored together with the text nodes.
+let translatedAttrs = []; // [{ el, attr, original }]
+let attrTranslated = new WeakMap(); // el -> Set of attrs already handled
 let busy = false;
 let runId = 0; // increments on navigation to cancel in-flight translation
 
@@ -82,6 +87,26 @@ function isPureSymbol(s) {
 // No translatable letters at all — pure numbers ("5,822"), dates, punctuation.
 function hasNoWords(s) {
   return /\S/.test(s) && !/[A-Za-z\u4e00-\u9fff]/.test(s);
+}
+
+// Compact letter+digit tokens are identifiers, not prose: version chips
+// (v1.5.0), time badges (2h, 3 days ago), model numbers (RTX 4090, HTTP 404),
+// resolutions (1080p, 4K). They carry no translatable words but DO contain a
+// letter, so hasNoWords() alone lets them through to the model. Skip them.
+// Deliberately narrow: a normal sentence like "Version 2 is out" is unaffected.
+function isIdentifierLike(s) {
+  const t = String(s || "").trim();
+  if (!t) return false;
+  // version chips: v1.5.0, V2, r3, 1.2.3
+  if (/^[vVrR]\d+(?:\.\d+)*$/.test(t)) return true;
+  if (/^\d+(?:\.\d+)+$/.test(t)) return true;
+  // time badges: 2h, 5m, 3d, 2 weeks, 4h ago
+  if (/^\d+\s?(?:h|m|s|d|w|y|hr|hrs|min|sec|day|days|week|weeks|year|years)\b(?:\s+ago)?$/i.test(t)) return true;
+  // model / status / standard codes: RTX 4090, HTTP 404, GPT-4, COVID-19
+  if (/^[A-Z]{2,}[-\s]?\d+[A-Za-z0-9]*$/.test(t)) return true;
+  // resolutions: 1080p, 4K, 720P
+  if (/^\d+[pPkK]$/.test(t)) return true;
+  return false;
 }
 
 function isVisible(el) {
@@ -115,6 +140,10 @@ function nodeOK(node) {
   if (/^[@#][\w-]+$/.test(text)) return false;
   // Drop nodes with no real word content (pure numbers, symbols, emoji).
   if (hasNoWords(text)) return false;
+  // Identifiers (v1.5.0, 2h, RTX 4090) have a letter but no translatable word.
+  if (isIdentifierLike(text)) return false;
+  // Pure numeric date forms: 12月14日, 2026-12-15, 12/15 — leave as data.
+  if (/^[\d\s\-/.,:年月日月号]+$/.test(text) && /\d/.test(text)) return false;
   const letters = (stripNonWords(text).match(/[A-Za-z\u4e00-\u9fff]/g) || []).length;
   if (letters < 1) return false;
   if (!isVisible(p)) return false;
@@ -154,6 +183,55 @@ function collectNodes() {
   });
   while (walker.nextNode()) out.push(walker.currentNode);
   return orderFromViewport(out);
+}
+
+// --- attribute units -----------------------------------------------------
+// Attributes are not part of the text-node walker. These four carry visible
+// English prose on most pages: placeholder, aria-label, alt, title. Render as
+// a plain replace (an attribute value can't host the bilingual <span>), and
+// record the original so "restore" puts everything back.
+const TRANS_ATTRS = ["placeholder", "aria-label", "alt", "title"];
+const ATTR_SKIP_SEL =
+  "script,style,pre,code,kbd,samp,noscript," +
+  "[translate='no'],.notranslate,[data-lt-skip],.lt-translation,.lt-inline-translation," +
+  ".lt-fab,.lt-bubble,.lt-toast";
+
+function collectAttrUnits() {
+  const out = [];
+  let all;
+  try {
+    all = document.querySelectorAll(TRANS_ATTRS.map((a) => "[" + a + "]").join(","));
+  } catch (e) { return out; }
+  for (const el of all) {
+    if (!isVisible(el)) continue;
+    if (el.closest(ATTR_SKIP_SEL)) continue;
+    for (const attr of TRANS_ATTRS) {
+      if (!el.hasAttribute(attr)) continue;
+      const value = el.getAttribute(attr);
+      if (!value || !value.trim()) continue;
+      const text = value.trim();
+      if (text.length < MIN_LEN || text.length > MAX_LEN) continue;
+      if (hasNoWords(text) || isIdentifierLike(text)) continue;
+      if (/^[\d\s\-/.,:年月号]+$/.test(text) && /\d/.test(text)) continue;
+      const letters = (stripNonWords(text).match(/[A-Za-z\u4e00-\u9fff]/g) || []).length;
+      if (letters < 1) continue;
+      // Already translated this exact attribute on this element?
+      let done = attrTranslated.get(el);
+      if (done && done.has(attr)) continue;
+      out.push({ el, attr, text });
+    }
+  }
+  return out;
+}
+
+function renderAttrTranslation(el, attr, text) {
+  if (!el.hasAttribute(attr)) return;
+  let done = attrTranslated.get(el);
+  if (!done) { done = new Set(); attrTranslated.set(el, done); }
+  if (done.has(attr)) return;
+  translatedAttrs.push({ el, attr, original: el.getAttribute(attr) });
+  el.setAttribute(attr, text);
+  done.add(attr);
 }
 
 // Sort by document position, then rotate so translation begins at the first
@@ -203,6 +281,15 @@ function restoreAll() {
     }
   }
   translatedNodes.clear();
+  for (const rec of translatedAttrs) {
+    try { rec.el.setAttribute(rec.attr, rec.original); } catch (e) { /* detached node */ }
+  }
+  translatedAttrs = [];
+  attrTranslated = new WeakMap();
+}
+
+function hasTranslations() {
+  return translatedNodes.size > 0 || translatedAttrs.length > 0;
 }
 
 // --- config --------------------------------------------------------------
@@ -253,7 +340,7 @@ function scheduleAutoTranslate(delay = 1000) {
     autoTimer = null;
     const cfg = await readConfig();
     if (!cfg || !cfg.autoTranslateOnNav) return;
-    if (busy || translatedNodes.size > 0) return;
+    if (busy || hasTranslations()) return;
     const now = Date.now();
     const lastUrl = sessionStorage.getItem("lt-auto-url");
     const lastAt = Number(sessionStorage.getItem("lt-auto-at") || 0);
@@ -277,15 +364,19 @@ async function translatePage(auto = false) {
     return "no-config";
   }
   const mode = cfg.replaceMode ? "replace" : "bilingual";
-  const nodes = collectNodes();
-  if (nodes.length === 0) {
+  // Text nodes (viewport-ordered) first, then attribute units. Both go through
+  // the same batch/cache/device pipeline; only the render step differs.
+  const units = []
+    .concat(collectNodes().map((n) => ({ kind: "node", node: n, text: n.nodeValue.trim() })))
+    .concat(collectAttrUnits().map((a) => ({ kind: "attr", el: a.el, attr: a.attr, text: a.text })));
+  if (units.length === 0) {
     if (!auto) showToast(pageT.noBlocks);
     return "no-blocks";
   }
   const myRun = ++runId;
   busy = true;
   setFabState("busy");
-  showToast(`[${LT_VERSION}] ${pageT.starting(nodes.length)}`, 2000);
+  showToast(`[${LT_VERSION}] ${pageT.starting(units.length)}`, 2000);
 
   let done = 0;
   let failed = 0;
@@ -298,8 +389,8 @@ async function translatePage(auto = false) {
   // batches; doing them strictly one-by-one (plus a 200ms gap) was the main
   // speed cost. Capped parallelism keeps it fast without hammering the relay.
   const batches = [];
-  for (let i = 0; i < nodes.length; i += BATCH_SIZE) {
-    batches.push(nodes.slice(i, i + BATCH_SIZE));
+  for (let i = 0; i < units.length; i += BATCH_SIZE) {
+    batches.push(units.slice(i, i + BATCH_SIZE));
   }
   let cursor = 0;
   const parallel = clampParallel(cfg.parallelBatches);
@@ -310,9 +401,10 @@ async function translatePage(auto = false) {
       const idx = cursor++;
       if (idx >= batches.length) return;
       const batch = batches[idx];
-      const texts = batch.map((n) => n.nodeValue.trim());
+      const texts = batch.map((u) => u.text);
       // 1 = UI chrome (prefer free on-device engine), 0 = body prose (model).
-      const uiHints = batch.map((n) => (isUiChrome(n) ? 1 : 0));
+      // Attributes are short labels, so treat them as UI chrome too.
+      const uiHints = batch.map((u) => (u.kind === "attr" ? 1 : (isUiChrome(u.node) ? 1 : 0)));
       try {
         const res = await chrome.runtime.sendMessage({ type: "translate-batch", texts, uiHints });
         if (myRun !== runId) { cancelled = true; return; }
@@ -321,9 +413,11 @@ async function translatePage(auto = false) {
           limitMessage = res.error || pageT.rateLimitFallback;
           return;
         } else if (res && res.ok && Array.isArray(res.results)) {
-          batch.forEach((node, j) => {
+          batch.forEach((u, j) => {
             const t = res.results[j];
-            if (t && t !== texts[j]) renderNodeTranslation(node, t, mode);
+            if (!t || t === texts[j]) return;
+            if (u.kind === "attr") renderAttrTranslation(u.el, u.attr, t);
+            else renderNodeTranslation(u.node, t, mode);
           });
           done += batch.length;
           if (res.cacheHits) cacheHits += res.cacheHits;
@@ -339,7 +433,7 @@ async function translatePage(auto = false) {
   await Promise.all(runners);
   if (cancelled || myRun !== runId) return "cancelled";
   busy = false;
-  setFabState(translatedNodes.size > 0 ? "translated" : "idle");
+  setFabState(hasTranslations() ? "translated" : "idle");
   const hitNote = `${cacheHits ? pageT.cacheNote(cacheHits) : ""}${deviceHits ? pageT.deviceNote(deviceHits) : ""}`;
   if (rateLimited) showToast(pageT.rateLimited(limitMessage, done, hitNote), 6000);
   else if (failed > 0) showToast(pageT.failed(done, failed, hitNote), 4000);
@@ -351,7 +445,7 @@ function cancelTranslation(notify, keepTranslations) {
   runId++;
   busy = false;
   if (!keepTranslations) restoreAll();
-  setFabState(translatedNodes.size > 0 ? "translated" : "idle");
+  setFabState(hasTranslations() ? "translated" : "idle");
   if (notify) showToast(pageT.stopped, 1500);
 }
 
@@ -360,7 +454,7 @@ function togglePage() {
     cancelTranslation(true, true);
     return;
   }
-  if (translatedNodes.size > 0) {
+  if (hasTranslations()) {
     restoreAll();
     setFabState("idle");
     showToast(pageT.restored, 1500);
@@ -416,7 +510,7 @@ else document.addEventListener("DOMContentLoaded", createFab, { once: true });
 
 // --- stop translating when the page changes ------------------------------
 function onPageChange(allowAuto = true) {
-  if (busy || translatedNodes.size > 0) {
+  if (busy || hasTranslations()) {
     cancelTranslation(false, false);
   }
   if (allowAuto) scheduleAutoTranslate();
