@@ -1,6 +1,6 @@
 "use strict";
 
-const LT_VERSION = "2026-12-15b-attrs-identifiers"; // translate placeholder/aria-label/alt/title; skip version/time/model tokens
+const LT_VERSION = "2026-12-15c-button-value"; // attributes incl. submit/button/reset value; skip version/time/model tokens
 console.info("[Local Translator] content.js build " + LT_VERSION + " loaded");
 
 // Runs in every page. Collects translatable TEXT NODES, asks the background
@@ -186,27 +186,38 @@ function collectNodes() {
 }
 
 // --- attribute units -----------------------------------------------------
-// Attributes are not part of the text-node walker. These four carry visible
-// English prose on most pages: placeholder, aria-label, alt, title. Render as
-// a plain replace (an attribute value can't host the bilingual <span>), and
+// Attributes are not part of the text-node walker. These carry visible
+// English prose on most pages: placeholder, aria-label, alt, title, plus the
+// value of submit/button/reset inputs (their visible label). Render as a
+// plain replace (an attribute value can't host the bilingual <span>), and
 // record the original so "restore" puts everything back.
-const TRANS_ATTRS = ["placeholder", "aria-label", "alt", "title"];
+const TRANS_ATTRS = ["placeholder", "aria-label", "alt", "title", "value"];
+const ATTR_SELECTOR = "[placeholder],[aria-label],[alt],[title],input[value]";
 const ATTR_SKIP_SEL =
   "script,style,pre,code,kbd,samp,noscript," +
   "[translate='no'],.notranslate,[data-lt-skip],.lt-translation,.lt-inline-translation," +
   ".lt-fab,.lt-bubble,.lt-toast";
 
+// value is only a visible label on submit/button/reset inputs. On text fields
+// it is user data and must stay untouched.
+function isButtonValueInput(el) {
+  if (!el || el.tagName !== "INPUT") return false;
+  const t = (el.type || el.getAttribute("type") || "").toString().toLowerCase();
+  return t === "submit" || t === "button" || t === "reset";
+}
+
 function collectAttrUnits() {
   const out = [];
   let all;
   try {
-    all = document.querySelectorAll(TRANS_ATTRS.map((a) => "[" + a + "]").join(","));
+    all = document.querySelectorAll(ATTR_SELECTOR);
   } catch (e) { return out; }
   for (const el of all) {
     if (!isVisible(el)) continue;
     if (el.closest(ATTR_SKIP_SEL)) continue;
     for (const attr of TRANS_ATTRS) {
       if (!el.hasAttribute(attr)) continue;
+      if (attr === "value" && !isButtonValueInput(el)) continue;
       const value = el.getAttribute(attr);
       if (!value || !value.trim()) continue;
       const text = value.trim();

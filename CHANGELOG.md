@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format is based on 
 
 ---
 
+## [1.5.4] - 2026-12-15
+
+### Added / 新增
+
+- The `value` of submit / button / reset inputs is now translated too. It is the visible label on those buttons, so an English "Sign in" becomes "登录" like any other UI text.
+- submit / button / reset 类型 input 的 `value` 现在也会翻译。它是这些按钮的可见文字，所以英文 "Sign in" 会和其它 UI 文案一样变成 "登录"。
+
+### Fixed / 修复
+
+- Text field values are explicitly left alone. `value` on text / search / password inputs is user data, not UI text, so it never goes to the translator.
+- 文本输入框的 `value` 明确跳过。text / search / password 等输入框的 `value` 是用户数据而不是界面文案，不会被送去翻译。
+
+---
+
 ## [1.5.3] - 2026-12-15
 
 ### Added / 新增

@@ -4,7 +4,7 @@
 
 > 一个纯本地、隐私优先的 Edge / Chrome 网页翻译扩展 —— API Key 只存本机，绝不外传。
 
-`v1.5.3` · MIT License · Manifest V3 · Edge / Chrome
+`v1.5.4` · MIT License · Manifest V3 · Edge / Chrome
 
 [English](#english) · [中文](#中文) · [Changelog](CHANGELOG.md) / [更新日志](CHANGELOG.md)
 
@@ -29,7 +29,7 @@ A local-only browser extension that translates webpages through **any OpenAI-com
 - **Dual engine** (on by default, toggleable): short UI text (nav, buttons, footers) uses the browser's built-in on-device Translator API — free, offline, no rate limit, no API cost; body text uses your LLM for quality. Automatic fallback to the LLM when the on-device model isn't available. Language-pack status is queried **per language pair** via `availability()`, but the browser downloads one multilingual model **per target language** — so once `xx→zh` is downloaded, other sources into the same target usually work without re-downloading. Status reads *Ready (model downloaded)* / *Language pack needed* / *Pair unsupported (short text uses LLM)* and re-checks when you change the language dropdown. Toggle off to use the LLM for everything.
 - **Model discovery**: "Discover all available models" calls `/v1/models` on your endpoint, then probes each model with a tiny request. Only **verified working** models appear in the searchable dropdown; manual entry still works.
 - **Language dropdowns** for target language and on-device source language — no more typos.
-- **Attribute translation**: `placeholder`, `aria-label`, `alt` and `title` are translated too (search boxes, buttons, image tooltips). Identifiers like `v1.5.0`, `2h` or `RTX 4090` are left alone. In bilingual mode attributes show the translation only — an attribute value can't hold the inline span.
+- **Attribute translation**: `placeholder`, `aria-label`, `alt`, `title` and the `value` of submit / button / reset inputs are translated too (search boxes, buttons, image tooltips). Text field values stay untouched since they are user data. Identifiers like `v1.5.0`, `2h` or `RTX 4090` are left alone. In bilingual mode attributes show the translation only, since an attribute value can't hold the inline span.
 - **Bilingual UI**: switch English / 中文 in the top-right of the settings panel; preference is stored locally.
 
 > Trade-off: node-level translation has slightly less context than whole-paragraph translation, so some pronouns or word order may read less naturally. This is intentional, in exchange for rock-solid layout.
@@ -146,7 +146,7 @@ MIT — see [LICENSE](LICENSE).
 - **双引擎**（v1.3.0，默认开，带开关）：导航、按钮、页脚等**短 UI 文字**走浏览器内置的设备端翻译模型（免费、离线、不限流、不耗 API）；**正文长句**仍走你配置的大模型（保上下文和质量）。设备端模型未下载/不可用时，所有文字自动回退大模型，不影响使用。**语言包状态按「源语言 → 目标语言」语言对查询**（浏览器 `availability()` 的粒度），但底层下载的是**按目标语言打包的多语言模型**——一个「翻译成中文」的模型就覆盖 en/ja/ko 等多个源语言，所以下过一次后，同一目标语言下换源语言通常直接可用，不会重复下载几百 MB。状态栏会显示「已就绪 · 模型已下载可直接用」/「需下载语言包」/「此组合不支持 · 短文字改走大模型」三种情况，切换语言下拉时自动重新检测。首次若提示需下载，在设置面板点「下载语言包」即可；若显示「不可用」则自动全程走大模型。toast 会显示「N 处本地翻译」。关掉开关则完全退回纯大模型模式
 - **可用模型探测**：点配置面板的「**探测全部可用模型**」，扩展会调用该接口的 `/v1/models` 拉取全部模型，再并发逐个用极短请求实测，只把**实测可用的模型**存成本机列表。之后点模型输入框即可**搜索选择**（下拉仅列出可用项，失败模型不展示）；也仍可手动填写任意模型名
 - **语言下拉选择**（v1.5.0）：**目标语言**和**本地翻译源语言**都改成下拉列表（含常用语言及对应代码），避免手填出错；源语言用于双引擎的本地端，目标语言用于大模型提示词
-- **属性翻译**（v1.5.3）：`placeholder`、`aria-label`、`alt`、`title` 也会翻译（搜索框、按钮、图片提示等）；`v1.5.0`、`2h`、`RTX 4090` 这类标识符保持原样。双语模式下属性只显示译文——属性值里放不下行内 span
+- **属性翻译**（v1.5.4）：`placeholder`、`aria-label`、`alt`、`title`，以及 submit / button / reset 类型 input 的 `value` 也会翻译（搜索框、按钮、图片提示等）；文本输入框的 `value` 是用户数据，保持不变。`v1.5.0`、`2h`、`RTX 4090` 这类标识符保持原样。双语模式下属性只显示译文，因为属性值里放不下行内 span
 - 说明：逐节点模式下单句上下文比整段略碎，个别指代/语序翻译可能不如整段自然，但换来的是排版稳定；这是有意取舍
 - 说明：模型探测会向接口发送每个模型一次极短请求（约 1 个词），用量极小；结果缓存在本机，模型变动后重新探测即可
 
