@@ -86,6 +86,7 @@ First public release / 首次开源发布.
 - Architecture rewrite to node-level translation: the result is written back into the original text node, with no DOM elements removed or rebuilt. Number cards, search boxes, buttons, images and links keep their exact layout.
 - 架构重写为逐节点翻译：译文直接写回原文本节点，不删除、不重建任何 DOM 元素；数字卡片、搜索框、按钮、图片与链接的排版原样保留。
 
+[1.5.3]: https://github.com/levelksk/local-translator/commit/e972206
 [1.5.2]: https://github.com/levelksk/local-translator/commit/b90b9cf
 [1.5.1]: https://github.com/levelksk/local-translator/commit/83d06db
 [1.5.0]: https://github.com/levelksk/local-translator/commit/78a1db9
