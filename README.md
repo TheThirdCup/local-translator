@@ -4,9 +4,9 @@
 
 > 一个纯本地、隐私优先的 Edge / Chrome 网页翻译扩展 —— API Key 只存本机，绝不外传。
 
-`v1.5.0` · MIT License · Manifest V3 · Edge / Chrome
+`v1.5.2` · MIT License · Manifest V3 · Edge / Chrome
 
-[English](#english) · [中文](#中文)
+[English](#english) · [中文](#中文) · [Changelog](CHANGELOG.md) / [更新日志](CHANGELOG.md)
 
 ---
 
@@ -99,6 +99,7 @@ The floating button sits at the **vertical center of the right edge**: **T** whe
 | `content.css` | Translation styles |
 | `icons/` | Extension icons (16 / 48 / 128) |
 | `popup.html` / `popup.js` | Settings panel |
+| `CHANGELOG.md` | Version history / release notes |
 
 ### Advanced tuning
 
@@ -215,6 +216,7 @@ MIT — see [LICENSE](LICENSE).
 | `content.css` | 译文样式 |
 | `icons/` | 扩展图标（16 / 48 / 128） |
 | `popup.html` / `popup.js` | 配置面板 |
+| `CHANGELOG.md` | 版本历史与每次迭代的改动 |
 
 ### 可调参数（进阶）
 

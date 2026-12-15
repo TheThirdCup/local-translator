@@ -1,0 +1,74 @@
+# Changelog / 更新日志
+
+All notable changes to this project are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+本项目所有重要改动均记录于此，格式参考 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。按版本倒序排列 / Versions are listed newest first.
+
+---
+
+## [1.5.2] - 2026-12-15
+
+### Fixed / 修复
+
+- Language-name fields such as `Language: English` (and bare names like `English`) are now resolved locally with the browser's `Intl.DisplayNames` instead of being sent to the model. They can no longer be mistaken for the target language and rendered as `中文(简体)`.
+- `Language: English` 这类语言名字段（以及单独的 `English`）现在用浏览器内置 `Intl.DisplayNames` 在本地生成，不再送模型翻译，因此不会再被误当成目标语言而显示成「中文(简体)」。
+- Hardened the default prompt in both `background.js` and `popup.js`: language names are vocabulary, never instructions.
+- 两处默认提示词（`background.js` 与 `popup.js`）同步加固：语言名是词汇，不是指令。
+- `bcp47()` now recognises native spellings such as `日本語` / `한국어`; cache lookup safely skips entries resolved locally.
+- `bcp47()` 新增 `日本語` / `한국어` 等原生写法的识别；缓存查询会安全跳过本地已处理的条目。
+
+## [1.5.1] - 2026-12-14
+
+### Changed / 变更
+
+- The on-page floating ball, selection bubble and toasts now follow the UI language: English shows `T` / `↩`, 中文 shows `译` / `原`.
+- 页面内悬浮球、划词气泡与提示条跟随界面语言：英文显示 `T` / `↩`，中文显示 `译` / `原`。
+- English README rewritten to match the current feature set; private endpoints and model names removed from all examples.
+- 英文 README 重写以匹配当前功能；示例中移除了私有接口与模型名。
+
+## [1.5.0] - 2026-12-14
+
+First public release / 首次开源发布.
+
+### Added / 新增
+
+- Bilingual UI switch (English / 中文) in the settings panel; preference stored locally.
+- 设置面板右上角可切换中英界面，偏好存在本机。
+- Dropdowns for target language and on-device source language — no more typos.
+- 目标语言与本地源语言改为下拉选择，避免手填出错。
+- Model discovery: probe `/v1/models`, test each model with a tiny request, and list only verified working models in a searchable dropdown.
+- 模型探测：拉取 `/v1/models` 并逐个用极短请求实测，可搜索的下拉只列实测可用的模型。
+- All core features from the development builds: node-level translation, bilingual / translation-only modes, continuous translation, selection / right-click / `Alt+T`, configurable concurrency, translation cache, dual engine, and 429 handling.
+- 开发期的全部核心功能：逐节点翻译、双语/纯译文、持续翻译、划词/右键/`Alt+T`、并发配置、翻译缓存、双引擎与限流处理。
+
+## [1.3.0] - 2026-12 · pre-release
+
+### Added / 新增
+
+- Dual engine: short UI text goes to the browser's built-in on-device Translator (free, offline, no rate limit); body text goes to your LLM. Automatic fallback when the on-device model is unavailable.
+- 双引擎：导航、按钮等短 UI 文字走浏览器内置的设备端翻译（免费、离线、不限流），正文走你配置的大模型；设备端不可用时自动回退。
+
+## [1.2.0] - 2026-12 · pre-release
+
+### Added / 新增
+
+- Translation cache, on by default: identical text is translated once. 2000-entry LRU, isolated by endpoint + model + target language + system prompt.
+- 翻译缓存，默认开启：相同文字只翻一次。最多 2000 条、超出淘汰最旧，按接口 + 模型 + 目标语言 + 提示词隔离。
+
+## [1.1.2] - 2026-12 · pre-release
+
+### Changed / 变更
+
+- Configurable concurrency (1–8, default 3); batches are translated in parallel instead of serially.
+- 并发数量可配置（1–8，默认 3）；批次由串行改为并行。
+
+## [1.1.0] - 2026-12 · pre-release
+
+### Changed / 变更
+
+- Architecture rewrite to node-level translation: the result is written back into the original text node, with no DOM elements removed or rebuilt. Number cards, search boxes, buttons, images and links keep their exact layout.
+- 架构重写为逐节点翻译：译文直接写回原文本节点，不删除、不重建任何 DOM 元素；数字卡片、搜索框、按钮、图片与链接的排版原样保留。
+
+[1.5.2]: https://github.com/levelksk/local-translator/commit/b90b9cf
+[1.5.1]: https://github.com/levelksk/local-translator/commit/83d06db
+[1.5.0]: https://github.com/levelksk/local-translator/commit/78a1db9
