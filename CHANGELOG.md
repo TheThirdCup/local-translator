@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [1.5.5] - 2026-12-16
 
+### Added / 新增
+
+- Added `test-collect.js`, a dependency-free regression test for the text-node collector. It runs the real `nodeOK()` / `collectNodes()` source from `content.js` against a mock DOM, asserting that `textarea` and contenteditable nodes holding `"secret"` are never collected while normal prose still is. Run it with `node test-collect.js`. This caught two real skip-list regressions during authoring.
+- 新增 `test-collect.js`，一个零依赖的文本节点收集器回归测试。它把 `content.js` 里真实的 `nodeOK()` / `collectNodes()` 源码放到 mock DOM 上跑，断言 `textarea` 和 contenteditable 节点里的 `"secret"` 永远不会被收集，而正常正文仍会被收集。用 `node test-collect.js` 运行。编写过程中它成功抓到了两处真实的跳过规则回归。
+
 ### Fixed / 修复
 
 - Translations now survive React/Vue re-renders on SPA pages. A `MutationObserver` watches text, attributes and injected spans; if a framework rewrites a translated node back to its original string or removes the inline span, the saved translation is re-applied from memory instantly with no new API call. Writes are idempotent, mutations are debounced, and a per-node retry cap prevents an endless fight with a framework that keeps reverting.

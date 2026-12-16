@@ -102,6 +102,7 @@ The floating button sits at the **vertical center of the right edge**: **T** whe
 | `icons/` | Extension icons (16 / 48 / 128) |
 | `popup.html` / `popup.js` | Settings panel |
 | `CHANGELOG.md` | Version history / release notes |
+| `test-collect.js` | Dependency-free collector regression test (`node test-collect.js`) |
 
 ### Advanced tuning
 
@@ -221,6 +222,7 @@ MIT — see [LICENSE](LICENSE).
 | `icons/` | 扩展图标（16 / 48 / 128） |
 | `popup.html` / `popup.js` | 配置面板 |
 | `CHANGELOG.md` | 版本历史与每次迭代的改动 |
+| `test-collect.js` | 零依赖的收集器回归测试（`node test-collect.js`） |
 
 ### 可调参数（进阶）
 
