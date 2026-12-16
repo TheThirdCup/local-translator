@@ -184,14 +184,19 @@ check("SKIP_SEL covers textarea and contenteditable", () => {
     "nodeOK lost the isContentEditable guard");
 });
 
-check("textarea + contenteditable 'secret' are not collected (empty result)", () => {
+check("same fixture: plain <p> collects, textarea + contenteditable skip (exactly ['secret'])", () => {
+  // All three nodes hold the SAME string, so one assertion proves three things:
+  // a dead walker yields [], a skip regression yields two or three "secret"s.
+  // Only a live walker that skips correctly yields exactly one.
   const body = makeElement("body");
+  const p = append(body, makeElement("p"));
+  append(p, makeText("secret"));
   const ta = append(body, makeElement("textarea"));
   append(ta, makeText("secret"));
   const span = append(body, makeElement("span", { contentEditable: true }));
   append(span, makeText("secret"));
   const got = collectWith(body);
-  assert.deepStrictEqual(got, [], `expected [], got ${JSON.stringify(got)}`);
+  assert.deepStrictEqual(got, ["secret"], `expected ['secret'], got ${JSON.stringify(got)}`);
 });
 
 check("control: normal prose IS collected, secret still excluded", () => {
