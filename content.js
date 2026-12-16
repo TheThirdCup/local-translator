@@ -1,6 +1,6 @@
 "use strict";
 
-const LT_VERSION = "2026-12-15c-button-value"; // attributes incl. submit/button/reset value; skip version/time/model tokens
+const LT_VERSION = "2026-12-16a-spa-reapply"; // re-apply translations after SPA re-renders overwrite them
 console.info("[Local Translator] content.js build " + LT_VERSION + " loaded");
 
 // Runs in every page. Collects translatable TEXT NODES, asks the background
@@ -61,15 +61,20 @@ function applyPageLang(lang) {
 }
 // (storage hookup is at the end of this file, after fab/bubble are declared)
 
-// node -> { original:string, mode:"replace"|"bilingual", span?:HTMLElement }
+// node -> { original, translation, mode:"replace"|"bilingual", span? }
+// Both strings are kept so an SPA re-render that reverts the text can be
+// re-applied instantly from memory, with no API call and no refetch.
 let translatedNodes = new Map();
+let spanOwner = new WeakMap(); // injected span -> node it belongs to
 // Element attributes are not text nodes — the walker never sees them. Keep a
-// parallel record so placeholder/aria-label/alt/title get translated too and
-// are restored together with the text nodes.
-let translatedAttrs = []; // [{ el, attr, original }]
-let attrTranslated = new WeakMap(); // el -> Set of attrs already handled
+// parallel record so placeholder/aria-label/alt/title/value get translated too
+// and are restored together with the text nodes.
+let translatedAttrs = []; // [{ el, attr, original, translation }]
+let attrTranslated = new WeakMap(); // el -> Map<attr, record>
 let busy = false;
 let runId = 0; // increments on navigation to cancel in-flight translation
+let reapplyObserver = null; // watches SPA re-renders that overwrite our text
+let restoring = false; // true while we put originals back, ignore mutations
 
 // --- helpers -------------------------------------------------------------
 function stripNonWords(s) {
@@ -238,11 +243,13 @@ function collectAttrUnits() {
 function renderAttrTranslation(el, attr, text) {
   if (!el.hasAttribute(attr)) return;
   let done = attrTranslated.get(el);
-  if (!done) { done = new Set(); attrTranslated.set(el, done); }
+  if (!done) { done = new Map(); attrTranslated.set(el, done); }
   if (done.has(attr)) return;
-  translatedAttrs.push({ el, attr, original: el.getAttribute(attr) });
+  const original = el.getAttribute(attr);
+  const rec = { el, attr, original, translation: text };
+  translatedAttrs.push(rec);
   el.setAttribute(attr, text);
-  done.add(attr);
+  done.set(attr, rec);
 }
 
 // Sort by document position, then rotate so translation begins at the first
@@ -268,7 +275,7 @@ function renderNodeTranslation(node, text, mode) {
   const original = node.nodeValue;
   if (mode === "replace") {
     node.nodeValue = text;
-    translatedNodes.set(node, { original, mode: "replace" });
+    translatedNodes.set(node, { original, translation: text, mode: "replace" });
   } else {
     const span = document.createElement("span");
     span.className = "lt-inline-translation";
@@ -278,12 +285,14 @@ function renderNodeTranslation(node, text, mode) {
     // element's layout beyond adding an inline translation marker.
     if (node.parentNode) {
       node.parentNode.insertBefore(span, node.nextSibling);
-      translatedNodes.set(node, { original, mode: "bilingual", span });
+      translatedNodes.set(node, { original, translation: text, mode: "bilingual", span });
+      spanOwner.set(span, node);
     }
   }
 }
 
 function restoreAll() {
+  restoring = true;
   for (const [node, rec] of translatedNodes.entries()) {
     if (rec.mode === "replace") {
       node.nodeValue = rec.original;
@@ -292,15 +301,111 @@ function restoreAll() {
     }
   }
   translatedNodes.clear();
+  spanOwner = new WeakMap();
   for (const rec of translatedAttrs) {
     try { rec.el.setAttribute(rec.attr, rec.original); } catch (e) { /* detached node */ }
   }
   translatedAttrs = [];
   attrTranslated = new WeakMap();
+  restoring = false;
 }
 
 function hasTranslations() {
   return translatedNodes.size > 0 || translatedAttrs.length > 0;
+}
+
+// --- SPA re-render guard -------------------------------------------------
+// React/Vue can rewrite a translated text node back to its source string, or
+// drop our inline <span>, on a re-render. Watch those mutations and re-apply
+// from the saved translation in memory. No model call, no refetch.
+//
+// Loop safety: we only write when the current value is exactly `original` (or
+// the span is missing), so our own writes are idempotent and cannot retrigger
+// a change. A per-record retry cap stops us fighting a framework that keeps
+// reverting forever. Everything is debounced because a framework re-render
+// emits a burst of mutations.
+const REAPPLY_DELAY = 90;
+const MAX_REAPPLY = 12;
+let reapplyTimer = null;
+let pendingRecords = [];
+
+function reapplyNode(node, rec) {
+  if (!node.parentNode || rec.retries >= MAX_REAPPLY) return;
+  if (rec.mode === "replace") {
+    // Only overwrite if the framework put the original string back.
+    if (node.nodeValue !== rec.original) return;
+    rec.retries = (rec.retries || 0) + 1;
+    node.nodeValue = rec.translation;
+  } else {
+    let touched = false;
+    if (node.nodeValue === rec.original) {
+      rec.retries = (rec.retries || 0) + 1;
+      node.nodeValue = rec.translation;
+      touched = true;
+    }
+    // Framework may have removed the inline translation span.
+    if (!rec.span || !rec.span.parentNode) {
+      if (!touched) rec.retries = (rec.retries || 0) + 1;
+      if (rec.retries > MAX_REAPPLY) return;
+      const span = document.createElement("span");
+      span.className = "lt-inline-translation";
+      span.setAttribute("data-lt-skip", "1");
+      span.textContent = rec.translation;
+      node.parentNode.insertBefore(span, node.nextSibling);
+      rec.span = span;
+      spanOwner.set(span, node);
+    }
+  }
+}
+
+function reapplyAttr(el) {
+  const recs = attrTranslated.get(el);
+  if (!recs) return;
+  for (const [attr, rec] of recs) {
+    if (rec.retries >= MAX_REAPPLY) continue;
+    if (el.getAttribute(attr) !== rec.original) continue;
+    rec.retries = (rec.retries || 0) + 1;
+    el.setAttribute(attr, rec.translation);
+  }
+}
+
+function flushReapply() {
+  const records = pendingRecords;
+  pendingRecords = [];
+  if (restoring || !hasTranslations()) return;
+  for (const m of records) {
+    if (m.type === "characterData") {
+      const rec = translatedNodes.get(m.target);
+      if (rec) reapplyNode(m.target, rec);
+    } else if (m.type === "attributes" && m.attributeName) {
+      reapplyAttr(m.target);
+    } else if (m.type === "childList") {
+      for (const removed of m.removedNodes) {
+        const owner = spanOwner.get(removed);
+        if (!owner) continue;
+        const rec = translatedNodes.get(owner);
+        if (rec) reapplyNode(owner, rec);
+      }
+    }
+  }
+}
+
+function startReapplyObserver() {
+  if (reapplyObserver) return;
+  if (typeof MutationObserver === "undefined") return;
+  reapplyObserver = new MutationObserver((records) => {
+    if (restoring || !hasTranslations() || busy) return;
+    pendingRecords.push(...records);
+    if (reapplyTimer) clearTimeout(reapplyTimer);
+    reapplyTimer = setTimeout(flushReapply, REAPPLY_DELAY);
+  });
+  reapplyObserver.observe(document.documentElement || document.body, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: TRANS_ATTRS
+  });
 }
 
 // --- config --------------------------------------------------------------
@@ -549,6 +654,7 @@ setInterval(() => {
 }, 600);
 
 scheduleAutoTranslate(1000);
+startReapplyObserver();
 
 // --- selection bubble ----------------------------------------------------
 let bubble = null;

@@ -4,7 +4,7 @@
 
 > 一个纯本地、隐私优先的 Edge / Chrome 网页翻译扩展 —— API Key 只存本机，绝不外传。
 
-`v1.5.4` · MIT License · Manifest V3 · Edge / Chrome
+`v1.5.5` · MIT License · Manifest V3 · Edge / Chrome
 
 [English](#english) · [中文](#中文) · [Changelog](CHANGELOG.md) / [更新日志](CHANGELOG.md)
 
@@ -23,6 +23,7 @@ A local-only browser extension that translates webpages through **any OpenAI-com
 - **Two display modes**: bilingual (translation shown under the original) or translation-only (original replaced), switchable anytime.
 - **Links & @mentions**: ordinary link text is translated and stays clickable; `@handle` and `#tag` are left untouched.
 - **Continuous translation** (optional toggle): auto-translate when the tab navigates or reloads.
+- **SPA re-render safe**: a `MutationObserver` re-applies translations if React/Vue rewrites a translated node back to the original or removes the inline span. Instant, from memory, with no new request.
 - **Translate selection** via hover button, right-click menu, or `Alt+T` shortcut.
 - **Configurable concurrency**: 1–8 batches (default 3). Faster with more, but more likely to hit rate limits; 3–5 recommended. Stops immediately on 429 or when you tap the stop button.
 - **Translation cache** (on by default): identical text is translated once and cached locally. Isolated by endpoint + model + target language + system prompt, so changing any config starts a fresh cache. 2000-entry LRU; can be disabled or cleared in settings. Toast shows how many items came from cache.
@@ -140,6 +141,7 @@ MIT — see [LICENSE](LICENSE).
 - **逐节点翻译，排版零破坏**（v1.1.0 架构重写）：翻译对象是网页里的**单个文本节点**，译文直接写回原节点，**不删除、不重建任何 DOM 元素**。数字卡片、搜索框、按钮、图片、链接的位置和样式全部原样保留——这是最接近浏览器自带翻译排版效果的做法
 - **链接与 @ 提及**：普通链接文字正常翻译且保持可点击；`@handle`、`#tag` 原样保留
 - **持续翻译模式（可选开关）**：开启后，当前标签页跳到新页面、或刷新时会自动开始翻译；关闭就恢复手动点球
+- **兼容 SPA 重渲染**（v1.5.5）：React / Vue 把译文改回原文、或删掉插入的译文字段时，`MutationObserver` 会从内存中的译文立即重新应用，不发新请求
 - 支持划词、右键、快捷键翻译
 - **并发可配置**（v1.1.2）：设置面板里可调「并发数量」，1–8、默认 3。批次从串行改成多批同时进行，节点多时明显更快；数值越大越快但越容易撞限流，建议 3–5。遇到限流或点球停止会立即停，不会多翻
 - **翻译缓存**（v1.2.0，默认开）：相同文字只翻一次，结果存在本机；导航菜单、页脚、重复翻译同一页面都直接命中，不再发请求。缓存按「接口 + 模型 + 目标语言 + 提示词」隔离——换任何一个配置就会用新缓存，不会串味。设置面板可关闭缓存，也可点「清空翻译缓存」手动清理（最多 2000 条，超出自动淘汰最旧的）。翻译完成的 toast 会显示「N 处走缓存」

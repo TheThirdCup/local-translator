@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format is based on 
 
 ---
 
+## [1.5.5] - 2026-12-16
+
+### Fixed / 修复
+
+- Translations now survive React/Vue re-renders on SPA pages. A `MutationObserver` watches text, attributes and injected spans; if a framework rewrites a translated node back to its original string or removes the inline span, the saved translation is re-applied from memory instantly with no new API call. Writes are idempotent, mutations are debounced, and a per-node retry cap prevents an endless fight with a framework that keeps reverting.
+- React / Vue 等 SPA 重渲染不再冲掉译文。`MutationObserver` 监听文本、属性和插入的译文 span；框架把译文改回原文或删掉译文字段时，直接从内存中的译文重新应用，不发新请求。写入是幂等的，变更做了防抖，每个节点还有重试上限，避免和持续重渲染的框架死磕。
+
+### Changed / 变更
+
+- Each translated record now stores both the original and the translated text, so toggling back to the original stays instant and re-applying needs no refetch.
+- 每条译文记录现在同时保存原文和译文，切回原文依旧瞬时，重新应用也无需重新请求。
+
+---
+
 ## [1.5.4] - 2026-12-15
 
 ### Added / 新增
