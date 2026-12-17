@@ -10,6 +10,8 @@ const DEFAULTS = {
   cacheEnabled: true,
   deviceEnabled: true,
   deviceSourceLang: "en",
+  skipRulesEnabled: false,
+  skipRules: "",
   uiLang: "zh"
 };
 
@@ -60,6 +62,9 @@ const I18N = {
     cacheHint: "相同文字只翻一次，存在本机；换模型/语言/提示词会自动用新缓存",
     device: "双引擎：菜单等短文字用浏览器本地翻译",
     deviceHint: "导航、按钮、页脚等短文字走内置模型（免费、离线、不限流）；正文仍用大模型。语言包按「源语言→目标语言」配对下载，切换源/目标语言会自动重新检测；未就绪时自动回退大模型",
+    skipRules: "免翻选择器（按 CSS 选择器跳过指定元素）",
+    skipRulesHint: "开启后，下面列出的元素及其文字一律不翻译。每行一个选择器，例如 .stat-card、.price、code",
+    skipRulesPh: ".stat-card\n.price\ncode",
     deviceSourceLang: "本地翻译源语言",
     deviceStatusLabel: "语言包状态",
     devicePrepare: "下载语言包（首次，几百 MB）",
@@ -123,6 +128,9 @@ const I18N = {
     cacheHint: "Each text is translated once and cached locally. Changing model/language/prompt starts a fresh cache.",
     device: "Dual engine: translate short UI text on-device",
     deviceHint: "Nav/buttons/footers use the built-in model (free, offline, no rate limit); body text uses the LLM. Language packs are per source→target pair; switching either language re-checks automatically. Falls back to the LLM when not ready.",
+    skipRules: "Never translate selectors (skip elements by CSS selector)",
+    skipRulesHint: "When on, elements matching these selectors and their text are never translated. One selector per line, e.g. .stat-card, .price, code",
+    skipRulesPh: ".stat-card\n.price\ncode",
     deviceSourceLang: "On-device source language",
     deviceStatusLabel: "Language pack",
     devicePrepare: "Download language pack (first time, a few hundred MB)",
@@ -309,9 +317,12 @@ function load() {
     $("cacheEnabled").checked = cfg.cacheEnabled !== false;
     $("deviceEnabled").checked = cfg.deviceEnabled !== false;
     setSelectValue($("deviceSourceLang"), cfg.deviceSourceLang || "en");
+    $("skipRulesEnabled").checked = !!cfg.skipRulesEnabled;
+    $("skipRules").value = cfg.skipRules || "";
 
     markMainModelCombo();
     syncDevicePanel();
+    syncSkipRulesPanel();
     refreshDeviceStatus();
     loadCatalog();
   });
@@ -357,6 +368,8 @@ function collect() {
     cacheEnabled: $("cacheEnabled").checked,
     deviceEnabled: $("deviceEnabled").checked,
     deviceSourceLang: $("deviceSourceLang").value || "en",
+    skipRulesEnabled: $("skipRulesEnabled").checked,
+    skipRules: $("skipRules").value,
     uiLang: uiLang
   };
 }
@@ -384,6 +397,17 @@ function syncDevicePanel() {
   const on = $("deviceEnabled") ? $("deviceEnabled").checked : false;
   panel.style.display = on ? "" : "none";
 }
+
+// The skip-rule text box only appears when its toggle is on, so the default
+// panel stays uncluttered. When the toggle is off the rules are also ignored
+// by content.js, not merely hidden.
+function syncSkipRulesPanel() {
+  const panel = $("skipRulesPanel");
+  if (!panel) return;
+  const on = $("skipRulesEnabled") ? $("skipRulesEnabled").checked : false;
+  panel.style.display = on ? "" : "none";
+}
+if ($("skipRulesEnabled")) $("skipRulesEnabled").addEventListener("change", syncSkipRulesPanel);
 
 async function refreshDeviceStatus() {
   const el = $("deviceStatus");

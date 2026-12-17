@@ -43,7 +43,7 @@ const harness = new Function(
     realSkipAndNodeOK,
     realOrderFromViewport,
     realCollectNodes,
-    "return { collectNodes, nodeOK, SKIP_SEL };"
+    "return { collectNodes, nodeOK, SKIP_SEL, setSkipRules: (s) => { USER_SKIP_SEL = s; } };"
   ].join("\n")
 );
 
@@ -159,8 +159,9 @@ const { collectNodes, SKIP_SEL } = harness(
 
 // collectNodes closes over the `document` passed to the harness. Rebuild the
 // harness per case so each fixture gets its own document.
-function collectWith(body) {
+function collectWith(body, skipRules) {
   const api = harness(makeDocument(body), NodeFilter, win, getComputedStyle, new Map());
+  if (skipRules) api.setSkipRules(skipRules);
   return api.collectNodes().map((n) => n.nodeValue);
 }
 
@@ -197,6 +198,19 @@ check("same fixture: plain <p> collects, textarea + contenteditable skip (exactl
   append(span, makeText("secret"));
   const got = collectWith(body);
   assert.deepStrictEqual(got, ["secret"], `expected ['secret'], got ${JSON.stringify(got)}`);
+});
+
+check("custom skip rules: .stat-card skipped when on, collected when off", () => {
+  const body = makeElement("body");
+  const card = append(body, makeElement("div", { className: "stat-card" }));
+  append(card, makeText("stat card label"));
+  const plain = append(body, makeElement("p"));
+  append(plain, makeText(PROSE));
+
+  // Rules off (default): both nodes collected.
+  assert.deepStrictEqual(collectWith(body), ["stat card label", PROSE]);
+  // Rules on with ".stat-card": card skipped, prose still collected.
+  assert.deepStrictEqual(collectWith(body, ".stat-card"), [PROSE]);
 });
 
 check("control: normal prose IS collected, secret still excluded", () => {

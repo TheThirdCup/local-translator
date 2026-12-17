@@ -1,6 +1,6 @@
 "use strict";
 
-const LT_VERSION = "2026-12-16a-spa-reapply"; // re-apply translations after SPA re-renders overwrite them
+const LT_VERSION = "2026-12-17a-skip-rules"; // optional user-defined "never translate" CSS selectors
 console.info("[Local Translator] content.js build " + LT_VERSION + " loaded");
 
 // Runs in every page. Collects translatable TEXT NODES, asks the background
@@ -129,12 +129,20 @@ const SKIP_SEL =
   "script,style,pre,code,kbd,samp,textarea,input,select,option,noscript," +
   "[translate='no'],.notranslate,[data-lt-skip],.lt-translation,.lt-inline-translation";
 
+// User-defined "never translate" selectors. Filled from storage.local at
+// startup (and on change) when the toggle is on. Empty when off, so the
+// default behaviour is exactly the original skip list.
+let USER_SKIP_SEL = "";
+function effectiveSkip(sel) {
+  return USER_SKIP_SEL ? sel + "," + USER_SKIP_SEL : sel;
+}
+
 function nodeOK(node) {
   if (!node.nodeValue || !node.nodeValue.trim()) return false;
   if (translatedNodes.has(node)) return false;
   const p = node.parentElement;
   if (!p) return false;
-  if (p.closest(SKIP_SEL)) return false;
+  if (p.closest(effectiveSkip(SKIP_SEL))) return false;
   if (p.isContentEditable) return false;
   const text = node.nodeValue.trim();
   if (text.length < MIN_LEN || text.length > MAX_LEN) return false;
@@ -219,7 +227,7 @@ function collectAttrUnits() {
   } catch (e) { return out; }
   for (const el of all) {
     if (!isVisible(el)) continue;
-    if (el.closest(ATTR_SKIP_SEL)) continue;
+    if (el.closest(effectiveSkip(ATTR_SKIP_SEL))) continue;
     for (const attr of TRANS_ATTRS) {
       if (!el.hasAttribute(attr)) continue;
       if (attr === "value" && !isButtonValueInput(el)) continue;
@@ -765,10 +773,37 @@ function showToast(msg, ms) {
   toastTimer = setTimeout(() => { toastEl.style.display = "none"; }, ms || 2200);
 }
 
-// --- follow the popup's language switch ---------------------------------
+// --- follow the popup's language switch + custom skip rules --------------
+// Selectors are stored as one string, one CSS selector per line. We validate
+// each with querySelector so an invalid selector can't throw inside closest()
+// and break collection for the whole page. Off => no extra skips at all.
+function applySkipRules(enabled, raw) {
+  if (!enabled || !raw || typeof raw !== "string") { USER_SKIP_SEL = ""; return; }
+  const good = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const s = line.trim();
+    if (!s) continue;
+    try { document.querySelector(s); good.push(s); } catch (e) { /* ignore invalid selector */ }
+  }
+  USER_SKIP_SEL = good.join(",");
+}
+
 try {
-  chrome.storage.local.get({ uiLang: "zh" }, (r) => applyPageLang(r.uiLang));
+  chrome.storage.local.get(
+    { uiLang: "zh", skipRulesEnabled: false, skipRules: "" },
+    (r) => {
+      applyPageLang(r.uiLang);
+      applySkipRules(!!r.skipRulesEnabled, r.skipRules);
+    }
+  );
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "local" && changes.uiLang) applyPageLang(changes.uiLang.newValue);
+    if (area !== "local") return;
+    if (changes.uiLang) applyPageLang(changes.uiLang.newValue);
+    if (changes.skipRulesEnabled || changes.skipRules) {
+      chrome.storage.local.get(
+        { skipRulesEnabled: false, skipRules: "" },
+        (r) => applySkipRules(!!r.skipRulesEnabled, r.skipRules)
+      );
+    }
   });
-} catch (e) { /* storage unavailable: stay zh */ }
+} catch (e) { /* storage unavailable: stay zh, no custom skips */ }

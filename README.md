@@ -4,7 +4,7 @@
 
 > 一个纯本地、隐私优先的 Edge / Chrome 网页翻译扩展 —— API Key 只存本机，绝不外传。
 
-`v1.5.5` · MIT License · Manifest V3 · Edge / Chrome
+`v1.5.6` · MIT License · Manifest V3 · Edge / Chrome
 
 [English](#english) · [中文](#中文) · [Changelog](CHANGELOG.md) / [更新日志](CHANGELOG.md)
 
@@ -31,6 +31,7 @@ A local-only browser extension that translates webpages through **any OpenAI-com
 - **Model discovery**: "Discover all available models" calls `/v1/models` on your endpoint, then probes each model with a tiny request. Only **verified working** models appear in the searchable dropdown; manual entry still works.
 - **Language dropdowns** for target language and on-device source language — no more typos.
 - **Attribute translation**: `placeholder`, `aria-label`, `alt`, `title` and the `value` of submit / button / reset inputs are translated too (search boxes, buttons, image tooltips). Text field values stay untouched since they are user data. Identifiers like `v1.5.0`, `2h` or `RTX 4090` are left alone. In bilingual mode attributes show the translation only, since an attribute value can't hold the inline span.
+- **Custom skip selectors** (optional toggle): list CSS selectors to never translate, e.g. `.stat-card`, `.price`, `code`. Matching elements and all their text are left completely untouched, in both the text nodes and translated attributes — handy for dashboards, prices and jargon. Off by default; the input box appears only when the toggle is on, and turning it off immediately disables the rules.
 - **Bilingual UI**: switch English / 中文 in the top-right of the settings panel; preference is stored locally.
 
 > Trade-off: node-level translation has slightly less context than whole-paragraph translation, so some pronouns or word order may read less naturally. This is intentional, in exchange for rock-solid layout.
@@ -59,6 +60,7 @@ A local-only browser extension that translates webpages through **any OpenAI-com
    - **Target language** (dropdown): 简体中文 / English / 日本語 / …
    - **Translation-only mode** (checkbox): on = show translation only; off = bilingual
    - **Continuous translation** (checkbox, default off): auto-translate on navigation/reload
+   - **Never translate selectors** (checkbox, default off): tick it and an input box appears; enter one CSS selector per line (e.g. `.stat-card`, `.price`, `code`). Those elements and their text are skipped entirely. Untick to hide the box and disable the rules.
 3. Click **Test connection** — it should report success.
 4. Click **Save settings**.
 
@@ -150,6 +152,7 @@ MIT — see [LICENSE](LICENSE).
 - **可用模型探测**：点配置面板的「**探测全部可用模型**」，扩展会调用该接口的 `/v1/models` 拉取全部模型，再并发逐个用极短请求实测，只把**实测可用的模型**存成本机列表。之后点模型输入框即可**搜索选择**（下拉仅列出可用项，失败模型不展示）；也仍可手动填写任意模型名
 - **语言下拉选择**（v1.5.0）：**目标语言**和**本地翻译源语言**都改成下拉列表（含常用语言及对应代码），避免手填出错；源语言用于双引擎的本地端，目标语言用于大模型提示词
 - **属性翻译**（v1.5.4）：`placeholder`、`aria-label`、`alt`、`title`，以及 submit / button / reset 类型 input 的 `value` 也会翻译（搜索框、按钮、图片提示等）；文本输入框的 `value` 是用户数据，保持不变。`v1.5.0`、`2h`、`RTX 4090` 这类标识符保持原样。双语模式下属性只显示译文，因为属性值里放不下行内 span
+- **免翻选择器**（v1.5.6，可选开关）：自己列出不想翻译的 CSS 选择器，如 `.stat-card`、`.price`、`code`。命中的元素及其文字完全不翻译，文本和已翻译的属性都跳过——适合仪表板、价格、专业术语。默认关闭；勾选开关才出现输入框，取消勾选立即隐藏并停用规则
 - 说明：逐节点模式下单句上下文比整段略碎，个别指代/语序翻译可能不如整段自然，但换来的是排版稳定；这是有意取舍
 - 说明：模型探测会向接口发送每个模型一次极短请求（约 1 个词），用量极小；结果缓存在本机，模型变动后重新探测即可
 
@@ -179,6 +182,7 @@ MIT — see [LICENSE](LICENSE).
    - **目标语言**（下拉选）：如 `简体中文` / English / 日本語 …
    - **纯译文模式**（勾选框）：勾选 = 只显示译文、不留原文；不勾选 = 双语对照
    - **持续翻译模式**（勾选框，默认关）：勾选后，本页面跳转或刷新时自动翻译新内容
+   - **免翻选择器**（勾选框，默认关）：勾选后出现输入框，每行填一个 CSS 选择器（如 `.stat-card`、`.price`、`code`），命中的元素及其文字一律不翻；取消勾选即隐藏并停用
 3. 点 **测试连接**，显示"连接成功"就对了
 4. 点 **保存设置**
 

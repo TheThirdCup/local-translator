@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format is based on 
 
 ---
 
+## [1.5.6] - 2026-12-17
+
+### Added / 新增
+
+- Added optional **never-translate selectors**. Tick "Never translate selectors" in the settings panel and a text box appears; enter one CSS selector per line (e.g. `.stat-card`, `.price`, `code`). Matching elements and all their text are skipped entirely, in both the text-node walker and the translated attributes. Invalid selectors are ignored so a typo can't break collection for the whole page. The toggle is off by default; unticking it hides the box and disables the rules immediately.
+- 新增可选的**免翻选择器**。在设置面板勾选"免翻选择器"后出现输入框，每行填一个 CSS 选择器（如 `.stat-card`、`.price`、`code`）。命中的元素及其文字完全不翻译，文本节点和属性两条通道都会跳过；非法选择器会被忽略，写错也不会让整页收集失效。默认关闭，取消勾选即隐藏输入框并立即停用规则。
+- `test-collect.js` now covers custom skip rules: `.stat-card` is collected with rules off and skipped with rules on. Verified the case fails when `effectiveSkip()` is removed.
+- `test-collect.js` 新增自定义跳过规则用例：规则关闭时 `.stat-card` 会被收集，开启时被跳过。已验证删掉 `effectiveSkip()` 后该用例会 FAIL。
+
+---
+
 ## [1.5.5] - 2026-12-16
 
 ### Added / 新增

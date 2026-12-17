@@ -193,6 +193,15 @@
       <button id="devicePrepare" class="clear-cache-btn" style="display:none" data-i18n="devicePrepare">下载语言包（首次，几百 MB）</button>
     </div>
 
+    <label class="checkline">
+      <input id="skipRulesEnabled" type="checkbox" />
+      <span data-i18n="skipRules">免翻选择器（按 CSS 选择器跳过指定元素）</span>
+    </label>
+    <div class="hint" data-i18n="skipRulesHint">开启后，下面列出的元素及其文字一律不翻译</div>
+    <div id="skipRulesPanel" style="margin-top:6px">
+      <textarea id="skipRules" style="height:74px;font-size:11px" data-i18n-ph="skipRulesPh" placeholder=".stat-card&#10;.price&#10;code"></textarea>
+    </div>
+
     <div class="actions">
       <button id="save" data-i18n="save">保存设置</button>
     </div>
