@@ -1,247 +1,73 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="UTF-8" />
-  <style>
-    * { box-sizing: border-box; }
-    body {
-      width: 420px;
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      color: #1a1a1a;
-      background: #fff;
-    }
-    header {
-      padding: 14px 16px 10px;
-      border-bottom: 1px solid #eee;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    header h1 { font-size: 15px; margin: 0; font-weight: 600; flex: 1; }
-    .badge { font-size: 10px; color: #0a7d33; background: #e7f7ed; padding: 2px 6px; border-radius: 8px; }
-    .lang-switch { display: flex; border: 1px solid #ddd; border-radius: 6px; overflow: hidden; flex: none; }
-    .lang-switch button {
-      flex: none; padding: 4px 7px; font-size: 10px; font-weight: 600;
-      background: #fff; color: #888; border: none; border-radius: 0; line-height: 1.2;
-    }
-    .lang-switch button.on { background: #1a1a1a; color: #fff; }
-    .body { padding: 12px 16px 16px; }
-    label { display: block; font-size: 12px; font-weight: 600; margin: 10px 0 4px; color: #444; }
-    input, select {
-      width: 100%; padding: 8px 9px; font-size: 12px;
-      border: 1px solid #d0d0d0; border-radius: 6px; outline: none;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    }
-    input:focus, select:focus { border-color: #4a90d9; }
-    .hint { font-size: 10px; color: #999; margin-top: 3px; line-height: 1.4; }
-    .row { display: flex; gap: 8px; }
-    .row > div { flex: 1; min-width: 0; }
-    .inline-field { display: flex; gap: 8px; align-items: flex-end; }
-    .inline-field-input { flex: 1; min-width: 0; }
-    .compact-btn {
-      flex: none; padding: 8px 10px; font-size: 12px; white-space: nowrap;
-      background: #f3eef8; color: #6a3d99;
-    }
-    .compact-btn:hover { background: #eae1f4; }
-    .compact-btn:disabled { opacity: .55; cursor: default; }
-    .checkline { display: flex; align-items: center; gap: 8px; cursor: pointer; }
-    .checkline input[type="checkbox"] { width: 16px; height: 16px; padding: 0; margin: 0; cursor: pointer; accent-color: #1a1a1a; }
-    .actions { display: flex; gap: 8px; margin-top: 16px; }
-    button {
-      flex: 1; padding: 9px; font-size: 13px; border: none; border-radius: 6px;
-      cursor: pointer; font-weight: 600;
-    }
-    #save { background: #1a1a1a; color: #fff; }
-    #save:hover { background: #333; }
-    #test { background: #eef3f8; color: #24558a; }
-    #test:hover { background: #e2ebf5; }
-    #discover { background: #f3eef8; color: #6a3d99; }
-    #discover:hover { background: #eae1f4; }
-    button:disabled { opacity: .55; cursor: default; }
-    .clear-cache-btn {
-      width: 100%; margin-top: 8px; padding: 7px; font-size: 12px;
-      background: transparent; color: #888; border: 1px solid #ddd;
-    }
-    .clear-cache-btn:hover { background: #f7f7f7; color: #555; }
-    .status { font-size: 12px; margin-top: 10px; min-height: 16px; line-height: 1.5; }
-    .status.ok { color: #0a7d33; }
-    .status.err { color: #c0392b; }
-    details { margin-top: 14px; border-top: 1px solid #eee; padding-top: 10px; }
-    summary { cursor: pointer; font-size: 12px; font-weight: 600; color: #555; }
-    textarea {
-      width: 100%; height: 90px; margin-top: 8px; padding: 8px; font-size: 11px;
-      border: 1px solid #d0d0d0; border-radius: 6px; resize: vertical;
-      font-family: ui-monospace, Menlo, Consolas, monospace; line-height: 1.4;
-    }
-    .shortcuts { font-size: 11px; color: #666; line-height: 1.7; margin-top: 8px; }
-    .shortcuts kbd {
-      background: #f0f0f0; border: 1px solid #ccc; border-radius: 3px;
-      padding: 1px 5px; font-size: 10px; font-family: inherit;
-    }
-    /* ---- searchable model combobox ---- */
-    .combo { position: relative; }
-    .combo input { padding-right: 26px; }
-    .combo .caret {
-      position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
-      font-size: 10px; color: #999; pointer-events: none;
-    }
-    .combo .list {
-      display: none; position: absolute; z-index: 50; left: 0; right: 0; top: calc(100% + 2px);
-      max-height: 220px; overflow-y: auto; background: #fff;
-      border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.14);
-    }
-    .combo.open .list { display: block; }
-    .combo .search {
-      width: 100%; border: none; border-bottom: 1px solid #eee; border-radius: 6px 6px 0 0;
-      padding: 7px 9px; font-size: 12px; position: sticky; top: 0; background: #fafafa;
-    }
-    .combo .opt {
-      padding: 6px 9px; font-size: 11px; cursor: pointer; display: flex;
-      align-items: center; gap: 6px; white-space: nowrap; overflow: hidden;
-    }
-    .combo .opt:hover, .combo .opt.active { background: #eef3f8; }
-    .combo .opt .dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: #2e9e57; }
-    .combo .opt .mname { flex: 1; overflow: hidden; text-overflow: ellipsis; }
-    .combo .empty { padding: 8px 9px; font-size: 11px; color: #999; }
-    .catalog-note { font-size: 10px; color: #888; margin-top: 4px; }
-    select { appearance: auto; }
-    .reply-lang-row { display: flex; align-items: center; gap: 6px; }
-    .reply-lang-row select { flex: 1 1 0; min-width: 0; font-size: 11px; padding: 5px 6px; }
-    .reply-swap { flex: 0 0 auto; width: 30px; padding: 5px 0; font-size: 14px; cursor: pointer; color: #2660a8; background: #eaf2fc; border: 1px solid #cfe0f5; border-radius: 6px; }
-  </style>
+<meta charset="utf-8">
+<title>Local Translator</title>
+<link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <header>
-    <h1>Local Translator</h1>
-    <span class="badge" data-i18n="badge">100% 本地</span>
-    <div class="lang-switch">
-      <button type="button" data-lang="zh" class="on">中</button>
-      <button type="button" data-lang="en">EN</button>
+<header>
+  <svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#265fd5"/><g fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 11h15m-8-4v4m4 0c-1 6-5 10-10 12m2-9c1 3 3 5 7 7m1 7 6-15 6 15m-10-5h8"/></g></svg>
+  <h1>Local Translator</h1><small id="version"></small>
+  <div class="lang-switch"><button type="button" data-lang="zh" lang="zh-CN">中</button><button type="button" data-lang="en" lang="en">EN</button></div>
+</header>
+<nav role="tablist" aria-label="Settings">
+  <button role="tab" id="tab-general" aria-controls="general" data-i18n="general">翻译偏好</button>
+  <button role="tab" id="tab-models" aria-controls="models" data-i18n="models">模型连接</button>
+  <button role="tab" id="tab-advanced" aria-controls="advanced" data-i18n="advanced">高级设置</button>
+</nav>
+<main>
+  <section role="tabpanel" id="general" aria-labelledby="tab-general">
+    <div class="card">
+      <div class="line"><label for="targetLang" data-i18n="targetLang">目标语言</label><select id="targetLang"></select></div>
+      <label class="line"><span><strong data-i18n="replaceMode"></strong><small data-i18n="replaceModeHint"></small></span><input type="checkbox" role="switch" id="replaceMode"></label>
+      <label class="line"><span><strong data-i18n="autoNav"></strong><small data-i18n="autoNavHint"></small></span><input type="checkbox" role="switch" id="autoTranslateOnNav"></label>
+      <label class="line"><span><strong data-i18n="cache"></strong><small data-i18n="cacheHint"></small></span><input type="checkbox" role="switch" id="cacheEnabled"></label>
     </div>
-  </header>
-  <div class="body">
-    <label data-i18n="endpoint">API 地址</label>
-    <input id="endpoint" type="text" placeholder="https://xxx/v1/chat/completions" />
-    <div class="hint" data-i18n="endpointHint">完整的 Chat Completions 地址，带 /v1/chat/completions</div>
-
-    <label data-i18n="apiKey">API Key</label>
-    <input id="apiKey" type="password" placeholder="sk-..." />
-    <div class="hint" data-i18n="apiKeyHint">只保存在本机浏览器，不会上传</div>
-
-    <label data-i18n="model">模型（可搜索 / 手填）</label>
-    <div class="inline-field">
-      <div class="inline-field-input combo" id="modelCombo">
-        <input id="model" type="text" placeholder="xxx" autocomplete="off" />
-        <span class="caret">▼</span>
-        <div class="list">
-          <input class="search" type="text" data-i18n-ph="searchModel" placeholder="搜索模型名…" />
-          <div class="opts"></div>
-        </div>
-      </div>
-      <button id="discover" class="compact-btn" data-i18n="discover">探测全部可用模型</button>
-    </div>
-    <div class="catalog-note" id="catalogNote"></div>
-
-    <div class="row" style="margin-top:10px; align-items:flex-end">
-      <div>
-        <label data-i18n="targetLang">目标语言</label>
-        <select id="targetLang"></select>
-      </div>
-      <div>
-        <label for="parallelBatches" data-i18n="parallel">并发数量（翻译速度）</label>
-        <input id="parallelBatches" type="number" min="1" max="8" step="1" value="3" />
-      </div>
-      <div style="flex:0 0 auto">
-        <button id="test" class="compact-btn" data-i18n="test">测试连接</button>
+    <div class="card">
+      <label class="line"><span><strong data-i18n="replyBall"></strong><small data-i18n="replyBallHint"></small></span><input type="checkbox" role="switch" id="replyBallEnabled" aria-controls="replyPanel"></label>
+      <div id="replyPanel" class="inset">
+        <div class="pair"><select id="replySourceLang" aria-label="Source language"></select><button type="button" id="replySwap" data-i18n-title="replySwap">⇄</button><select id="replyTargetLang" aria-label="Target language"></select></div>
       </div>
     </div>
-    <div class="hint" data-i18n="parallelHint">同时翻译的批次数量，1–8，默认 3。越大越快，但太容易撞限流，建议 3–5</div>
-
-    <label class="checkline">
-      <input id="replaceMode" type="checkbox" />
-      <span data-i18n="replaceMode">纯译文模式（只显示译文）</span>
-    </label>
-    <div class="hint" data-i18n="replaceModeHint">勾选后只显示译文；不勾选则双语对照显示</div>
-
-    <label class="checkline">
-      <input id="autoTranslateOnNav" type="checkbox" />
-      <span data-i18n="autoNav">持续翻译模式（跳转页面后自动翻译）</span>
-    </label>
-    <div class="hint" data-i18n="autoNavHint">开启后，本页面跳转到新页面、或刷新页面时会自动开始翻译；关闭则恢复手动点球</div>
-
-    <label class="checkline">
-      <input id="cacheEnabled" type="checkbox" checked />
-      <span data-i18n="cache">翻译缓存（相同内容不再重复请求）</span>
-    </label>
-    <div class="hint" data-i18n="cacheHint">相同文字只翻一次，存在本机；换模型/语言/提示词会自动用新缓存</div>
-
-    <label class="checkline">
-      <input id="deviceEnabled" type="checkbox" />
-      <span data-i18n="device">双引擎：菜单等短文字用浏览器本地翻译</span>
-    </label>
-    <div class="hint" data-i18n="deviceHint">导航、按钮、页脚等短文字走内置模型（免费、离线、不限流）；正文仍用大模型。未就绪时自动回退大模型</div>
-
-    <div id="devicePanel" style="margin-top:6px">
-      <div class="row">
-        <div>
-          <label for="deviceSourceLang" data-i18n="deviceSourceLang">本地翻译源语言</label>
-          <select id="deviceSourceLang"></select>
-        </div>
-        <div>
-          <label data-i18n="deviceStatusLabel">语言包状态</label>
-          <div id="deviceStatus" class="hint" style="margin-top:14px">—</div>
-        </div>
+    <div class="shortcut"><kbd>Alt</kbd> + <kbd>T</kbd> <span data-i18n="sc1"></span></div>
+  </section>
+  <section role="tabpanel" id="models" aria-labelledby="tab-models" hidden>
+    <div class="card fields">
+      <label for="endpoint" data-i18n="endpoint"></label>
+      <input id="endpoint" type="text" spellcheck="false" placeholder="https://example.com/v1/chat/completions">
+      <small data-i18n="endpointHint"></small>
+      <label for="apiKey" data-i18n="apiKey"></label>
+      <input id="apiKey" type="password" autocomplete="off" placeholder="sk-…">
+      <small data-i18n="apiKeyHint"></small>
+      <label for="model" data-i18n="model"></label>
+      <div class="combo" id="modelCombo">
+        <input id="model" type="text" spellcheck="false" autocomplete="off" placeholder="gpt-6.3-astra"><span class="caret">⌄</span>
+        <div class="list"><input class="search" type="search" data-i18n-ph="searchModel"><div class="opts"></div></div>
       </div>
-      <button id="devicePrepare" class="clear-cache-btn" style="display:none" data-i18n="devicePrepare">下载语言包（首次，几百 MB）</button>
+      <small id="catalogNote"></small>
+      <div class="pair"><button id="test" data-i18n="test"></button><button id="discover" data-i18n="discover"></button></div>
     </div>
-
-    <label class="checkline">
-      <input id="skipRulesEnabled" type="checkbox" />
-      <span data-i18n="skipRules">免翻选择器（按 CSS 选择器跳过指定元素）</span>
-    </label>
-    <div class="hint" data-i18n="skipRulesHint">开启后，下面列出的元素及其文字一律不翻译</div>
-    <div id="skipRulesPanel" style="margin-top:6px">
-      <textarea id="skipRules" style="height:74px;font-size:11px" data-i18n-ph="skipRulesPh" placeholder=".stat-card&#10;.price&#10;code"></textarea>
-    </div>
-
-    <label class="checkline" style="margin-top:12px">
-      <input id="replyBallEnabled" type="checkbox" />
-      <span data-i18n="replyBall">回复助手悬浮球（方便写外语回复）</span>
-    </label>
-    <div class="hint" data-i18n="replyBallHint">开启后，网页右侧翻译球下方多出一个蓝色球；点它输入文字即可翻译并一键复制</div>
-    <div id="replyPanel" style="margin-top:6px">
-      <div class="reply-lang-row">
-        <select id="replySourceLang" aria-label="Source language"></select>
-        <button type="button" id="replySwap" class="reply-swap" data-i18n-title="replySwap" title="Swap">⇄</button>
-        <select id="replyTargetLang" aria-label="Target language"></select>
+    <div class="card"><div class="line"><label for="parallelBatches"><strong data-i18n="parallel"></strong><small data-i18n="parallelHint"></small></label><input id="parallelBatches" type="number" min="1" max="8" step="1" value="3"></div></div>
+  </section>
+  <section role="tabpanel" id="advanced" aria-labelledby="tab-advanced" hidden>
+    <div class="card">
+      <label class="line"><span><strong data-i18n="device"></strong><small data-i18n="deviceHint"></small></span><input type="checkbox" role="switch" id="deviceEnabled" aria-controls="devicePanel"></label>
+      <div id="devicePanel" class="inset">
+        <div class="line"><label for="deviceSourceLang" data-i18n="deviceSourceLang"></label><select id="deviceSourceLang"></select></div>
+        <small id="deviceStatus" role="status"></small><button id="devicePrepare" style="display:none" data-i18n="devicePrepare"></button>
       </div>
-      <div class="hint" data-i18n="replyLangHint">源语言与目标语言不能相同；也可在悬浮球弹窗里随时切换</div>
     </div>
-
-    <div class="actions">
-      <button id="save" data-i18n="save">保存设置</button>
+    <div class="card">
+      <label class="line"><span><strong data-i18n="skipRules"></strong><small data-i18n="skipRulesHint"></small></span><input id="skipRulesEnabled" type="checkbox" role="switch" aria-controls="skipRulesPanel"></label>
+      <div class="inset" id="skipRulesPanel"><textarea aria-label="CSS" id="skipRules" data-i18n-ph="skipRulesPh"></textarea></div>
+      <details><summary id="promptLabel" data-i18n="promptTitle"></summary><textarea aria-labelledby="promptLabel" id="systemPrompt"></textarea><small data-i18n="promptHint"></small></details>
+      <details><summary data-i18n="usageTitle"></summary><div class="help"><div><kbd>Alt</kbd> + <kbd>T</kbd> <span data-i18n="sc1"></span></div><div data-i18n="sc2"></div><div data-i18n="sc3"></div><div data-i18n="sc4"></div></div></details>
     </div>
-    <button id="clearCache" class="clear-cache-btn" data-i18n="clearCache">清空翻译缓存</button>
-    <div id="cacheStatus" class="hint" style="text-align:center;margin-top:4px"></div>
-    <div id="status" class="status"></div>
-
-    <details>
-      <summary data-i18n="usageTitle">使用说明 / 快捷键</summary>
-      <div class="shortcuts">
-        <div><kbd>Alt</kbd> + <kbd>T</kbd> <span data-i18n="sc1">翻译 / 还原当前页面</span></div>
-        <div data-i18n="sc2">右键选中文字 → 翻译选中内容</div>
-        <div data-i18n="sc3">划词后浮出的按钮 → 翻译该词/句</div>
-        <div data-i18n="sc4">默认双语对照；勾选「纯译文模式」则只显示译文</div>
-      </div>
-    </details>
-
-    <details>
-      <summary data-i18n="promptTitle">自定义翻译提示词（高级）</summary>
-      <textarea id="systemPrompt"></textarea>
-      <div class="hint" data-i18n="promptHint">{targetLang} 会被替换为目标语言。留空则用内置默认提示词。</div>
-    </details>
-  </div>
-  <script src="popup.js"></script>
+    <div class="line"><button id="clearCache" data-i18n="clearCache"></button><small id="cacheStatus" role="status"></small></div>
+  </section>
+</main>
+<footer><div id="status" role="status" class="status"></div><button id="save" data-i18n="save">保存设置</button></footer>
+<script src="popup.js"></script>
 </body>
 </html>

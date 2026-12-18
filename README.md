@@ -1,10 +1,10 @@
 # Local Translator / 本地翻译扩展
 
-**Privacy-first webpage translation for Edge & Chrome — your API key never leaves your browser.**
+**Webpage translation for Edge & Chrome. Your browser sends model requests directly to the endpoint you configure.**
 
-> 一个纯本地、隐私优先的 Edge / Chrome 网页翻译扩展 —— API Key 只存本机，绝不外传。
+> Edge / Chrome 网页翻译扩展。API Key 保存在本机，模型请求携带密钥和待译内容直连你配置的服务。
 
-`v1.5.9` · MIT License · Manifest V3 · Edge / Chrome
+`v1.5.10` · MIT License · Manifest V3 · Edge / Chrome
 
 [English](#english) · [中文](#中文) · [Changelog](CHANGELOG.md) / [更新日志](CHANGELOG.md)
 
