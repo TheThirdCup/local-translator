@@ -676,8 +676,7 @@ function createReplyUi() {
   replyFab.addEventListener("click", (e) => {
     e.stopPropagation();
     if (!replyPanel) return;
-    const show = replyPanel.style.display !== "flex";
-    replyPanel.style.display = show ? "flex" : "none";
+    replyPanel.classList.toggle("lt-on");
   });
   (document.body || document.documentElement).appendChild(replyFab);
 
@@ -694,7 +693,7 @@ function createReplyUi() {
       '<button type="button" class="lt-reply-translate" data-lt-skip></button>' +
     '</div>' +
     '<div class="lt-reply-result" data-lt-skip></div>' +
-    '<div class="lt-reply-actions lt-reply-result-actions" style="display:none">' +
+    '<div class="lt-reply-actions lt-reply-result-actions lt-hide">' +
       '<button type="button" class="lt-reply-copy" data-lt-skip></button>' +
     '</div>';
   (document.body || document.documentElement).appendChild(replyPanel);
@@ -702,7 +701,7 @@ function createReplyUi() {
 
   replyPanel.querySelector(".lt-reply-close").addEventListener("click", (e) => {
     e.stopPropagation();
-    replyPanel.style.display = "none";
+    replyPanel.classList.remove("lt-on");
   });
 
   const translateBtn = replyPanel.querySelector(".lt-reply-translate");
@@ -718,12 +717,12 @@ function createReplyUi() {
     translateBtn.disabled = true;
     translateBtn.textContent = pageT.replyTranslating;
     result.textContent = "";
-    copyRow.style.display = "none";
+    copyRow.classList.add("lt-hide");
     try {
       const res = await chrome.runtime.sendMessage({ type: "translate-to-en", text });
       if (res && res.ok && res.result) {
         result.textContent = res.result;
-        copyRow.style.display = "flex";
+        copyRow.classList.remove("lt-hide");
       } else {
         result.textContent = pageT.fail + (res && res.error ? res.error : pageT.unknown);
       }
@@ -769,13 +768,9 @@ function createReplyUi() {
 let replyBallWanted = false; // remembers the toggle even if it arrives before the ball exists
 function applyReplyBallEnabled(enabled) {
   replyBallWanted = !!enabled;
-  if (replyBallWanted) {
-    createReplyUi();
-    if (replyFab) replyFab.style.display = "flex";
-  } else {
-    if (replyFab) replyFab.style.display = "none";
-    if (replyPanel) replyPanel.style.display = "none";
-  }
+  if (replyBallWanted) createReplyUi();
+  if (replyFab) replyFab.classList.toggle("lt-on", replyBallWanted);
+  if (!replyBallWanted && replyPanel) replyPanel.classList.remove("lt-on");
 }
 
 function initReplyUi() {

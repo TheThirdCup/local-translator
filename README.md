@@ -4,7 +4,7 @@
 
 > 一个纯本地、隐私优先的 Edge / Chrome 网页翻译扩展 —— API Key 只存本机，绝不外传。
 
-`v1.5.7` · MIT License · Manifest V3 · Edge / Chrome
+`v1.5.8` · MIT License · Manifest V3 · Edge / Chrome
 
 [English](#english) · [中文](#中文) · [Changelog](CHANGELOG.md) / [更新日志](CHANGELOG.md)
 

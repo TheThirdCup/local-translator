@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format is based on 
 
 ---
 
+## [1.5.8] - 2026-12-18
+
+### Fixed / 修复
+
+- The reply helper ball now actually appears when enabled. Its `display: none !important` base rule was overriding the inline `display: flex` set by the script, so the ball (and its popup) stayed hidden even with the toggle on. Visibility is now driven by a class, which wins the specificity battle; the copy-button row uses the same fix.
+- 回复助手悬浮球现在开启后能正常出现。它的基础样式 `display: none !important` 之前盖掉了脚本设置的内联 `display: flex`，导致开关打开后球和弹窗仍然隐藏。现在显隐改由 class 控制，优先级正确；复制按钮行也做了同样修复。
+
+---
+
 ## [1.5.7] - 2026-12-18
 
 ### Added / 新增
