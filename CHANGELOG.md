@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format is based on 
 
 ---
 
-## [1.5.10] - Unreleased / 未发布
+## [1.5.10] - 2026-12-18
 
 - Organize preferences, model setup and advanced options into tabs with dark mode and a persistent save button. 设置页分组，适配深色模式，保存按钮常驻。
 
