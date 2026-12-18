@@ -31,7 +31,13 @@ const PAGE_I18N = {
     rateLimited: (msg, done, note) => `${msg}，已暂停（已翻 ${done} 处${note}）`,
     failed: (done, bad, note) => `完成 ${done} 处，${bad} 处失败${note}`,
     done: (n, note) => `翻译完成：${n} 处${note}`,
-    stopped: "已停止，保留已翻译部分", restored: "已还原原文"
+    stopped: "已停止，保留已翻译部分", restored: "已还原原文",
+    replyFabTitle: "中译英回复助手",
+    replyTitle: "中译英 · 回复助手",
+    replyPlaceholder: "输入中文，点翻译得到英文回复…",
+    replyTranslate: "翻译", replyTranslating: "翻译中…",
+    replyCopy: "复制", replyCopied: "已复制", replyCopyFail: "复制失败，请手动选中",
+    replyEmpty: "请先输入中文", replyNeedConfig: "请先在扩展里填好 API 地址 / Key / 模型"
   },
   en: {
     fabIdle: "T", fabTranslated: "↩",
@@ -46,7 +52,13 @@ const PAGE_I18N = {
     rateLimited: (msg, done, note) => `${msg}, paused (${done} done${note})`,
     failed: (done, bad, note) => `${done} done, ${bad} failed${note}`,
     done: (n, note) => `Translated ${n} blocks${note}`,
-    stopped: "Stopped, translated parts kept", restored: "Original restored"
+    stopped: "Stopped, translated parts kept", restored: "Original restored",
+    replyFabTitle: "Chinese to English reply helper",
+    replyTitle: "Chinese to English · Reply helper",
+    replyPlaceholder: "Type Chinese, hit Translate to get an English reply…",
+    replyTranslate: "Translate", replyTranslating: "Translating…",
+    replyCopy: "Copy", replyCopied: "Copied", replyCopyFail: "Copy failed, please select manually",
+    replyEmpty: "Type some Chinese first", replyNeedConfig: "Please set API endpoint / Key / model in the extension first"
   }
 };
 let pageLang = "zh";
@@ -58,6 +70,7 @@ function applyPageLang(lang) {
   if (bubble && bubble.querySelector(".lt-bubble-btn")) {
     bubble.querySelector(".lt-bubble-btn").textContent = pageT.bubble;
   }
+  refreshReplyUiLang();
 }
 // (storage hookup is at the end of this file, after fab/bubble are declared)
 
@@ -632,6 +645,148 @@ function createFab() {
 if (document.body) createFab();
 else document.addEventListener("DOMContentLoaded", createFab, { once: true });
 
+// --- reply helper: second floating ball (Chinese -> English) -------------
+// Optional, off by default. Toggling on shows a ball just below the main one;
+// clicking it opens a small panel to type Chinese and get an English reply,
+// with a copy button for pasting into GitHub / Discord / anywhere.
+let replyFab = null;
+let replyPanel = null;
+
+function refreshReplyUiLang() {
+  if (replyFab) replyFab.title = pageT.replyFabTitle;
+  if (!replyPanel) return;
+  const title = replyPanel.querySelector(".lt-reply-title");
+  const input = replyPanel.querySelector(".lt-reply-input");
+  const translateBtn = replyPanel.querySelector(".lt-reply-translate");
+  const copyBtn = replyPanel.querySelector(".lt-reply-copy");
+  if (title) title.textContent = pageT.replyTitle;
+  if (input) input.placeholder = pageT.replyPlaceholder;
+  if (translateBtn && !translateBtn.disabled) translateBtn.textContent = pageT.replyTranslate;
+  if (copyBtn) copyBtn.textContent = pageT.replyCopy;
+}
+
+function createReplyUi() {
+  if (replyFab) return;
+
+  replyFab = document.createElement("div");
+  replyFab.className = "lt-reply-fab";
+  replyFab.setAttribute("data-lt-skip", "1");
+  replyFab.title = pageT.replyFabTitle;
+  replyFab.textContent = "文";
+  replyFab.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!replyPanel) return;
+    const show = replyPanel.style.display !== "flex";
+    replyPanel.style.display = show ? "flex" : "none";
+  });
+  (document.body || document.documentElement).appendChild(replyFab);
+
+  replyPanel = document.createElement("div");
+  replyPanel.className = "lt-reply-panel";
+  replyPanel.setAttribute("data-lt-skip", "1");
+  replyPanel.innerHTML =
+    '<div class="lt-reply-head">' +
+      '<span class="lt-reply-title"></span>' +
+      '<span class="lt-reply-close" title="×">×</span>' +
+    '</div>' +
+    '<textarea class="lt-reply-input" data-lt-skip></textarea>' +
+    '<div class="lt-reply-actions">' +
+      '<button type="button" class="lt-reply-translate" data-lt-skip></button>' +
+    '</div>' +
+    '<div class="lt-reply-result" data-lt-skip></div>' +
+    '<div class="lt-reply-actions lt-reply-result-actions" style="display:none">' +
+      '<button type="button" class="lt-reply-copy" data-lt-skip></button>' +
+    '</div>';
+  (document.body || document.documentElement).appendChild(replyPanel);
+  refreshReplyUiLang();
+
+  replyPanel.querySelector(".lt-reply-close").addEventListener("click", (e) => {
+    e.stopPropagation();
+    replyPanel.style.display = "none";
+  });
+
+  const translateBtn = replyPanel.querySelector(".lt-reply-translate");
+  const input = replyPanel.querySelector(".lt-reply-input");
+  const result = replyPanel.querySelector(".lt-reply-result");
+  const copyRow = replyPanel.querySelector(".lt-reply-result-actions");
+  const copyBtn = replyPanel.querySelector(".lt-reply-copy");
+
+  translateBtn.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    const text = input.value.trim();
+    if (!text) { result.textContent = pageT.replyEmpty; return; }
+    translateBtn.disabled = true;
+    translateBtn.textContent = pageT.replyTranslating;
+    result.textContent = "";
+    copyRow.style.display = "none";
+    try {
+      const res = await chrome.runtime.sendMessage({ type: "translate-to-en", text });
+      if (res && res.ok && res.result) {
+        result.textContent = res.result;
+        copyRow.style.display = "flex";
+      } else {
+        result.textContent = pageT.fail + (res && res.error ? res.error : pageT.unknown);
+      }
+    } catch (err) {
+      result.textContent = pageT.fail + String(err);
+    } finally {
+      translateBtn.disabled = false;
+      translateBtn.textContent = pageT.replyTranslate;
+    }
+  });
+
+  copyBtn.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    const text = result.textContent || "";
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      copyBtn.textContent = pageT.replyCopied;
+    } catch (err) {
+      // Clipboard API may be blocked (insecure context / permissions). Fallback.
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        copyBtn.textContent = ok ? pageT.replyCopied : pageT.replyCopyFail;
+      } catch (e2) {
+        copyBtn.textContent = pageT.replyCopyFail;
+      }
+    }
+    setTimeout(() => { copyBtn.textContent = pageT.replyCopy; }, 1600);
+  });
+
+  // Don't let clicks inside the panel reach page handlers.
+  replyPanel.addEventListener("click", (e) => e.stopPropagation());
+  replyPanel.addEventListener("mousedown", (e) => e.stopPropagation());
+}
+
+let replyBallWanted = false; // remembers the toggle even if it arrives before the ball exists
+function applyReplyBallEnabled(enabled) {
+  replyBallWanted = !!enabled;
+  if (replyBallWanted) {
+    createReplyUi();
+    if (replyFab) replyFab.style.display = "flex";
+  } else {
+    if (replyFab) replyFab.style.display = "none";
+    if (replyPanel) replyPanel.style.display = "none";
+  }
+}
+
+function initReplyUi() {
+  // Create hidden, then let the remembered storage value decide. Storage may
+  // resolve before or after the DOM is ready; either order ends consistent.
+  createReplyUi();
+  applyReplyBallEnabled(replyBallWanted);
+}
+if (document.body) initReplyUi();
+else document.addEventListener("DOMContentLoaded", initReplyUi, { once: true });
+
 // --- stop translating when the page changes ------------------------------
 function onPageChange(allowAuto = true) {
   if (busy || hasTranslations()) {
@@ -790,10 +945,11 @@ function applySkipRules(enabled, raw) {
 
 try {
   chrome.storage.local.get(
-    { uiLang: "zh", skipRulesEnabled: false, skipRules: "" },
+    { uiLang: "zh", skipRulesEnabled: false, skipRules: "", replyBallEnabled: false },
     (r) => {
       applyPageLang(r.uiLang);
       applySkipRules(!!r.skipRulesEnabled, r.skipRules);
+      applyReplyBallEnabled(!!r.replyBallEnabled);
     }
   );
   chrome.storage.onChanged.addListener((changes, area) => {
@@ -805,5 +961,6 @@ try {
         (r) => applySkipRules(!!r.skipRulesEnabled, r.skipRules)
       );
     }
+    if (changes.replyBallEnabled) applyReplyBallEnabled(!!changes.replyBallEnabled.newValue);
   });
 } catch (e) { /* storage unavailable: stay zh, no custom skips */ }

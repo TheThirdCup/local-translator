@@ -739,6 +739,22 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ ok: true, result });
         return;
       }
+
+      // Reply helper ball: source is Chinese, target is ALWAYS English,
+      // independent of the page translation target language. Reuse the same
+      // model pipeline by overriding targetLang on a copy, so the shared
+      // prompt / config / cache are untouched.
+      if (msg.type === "translate-to-en") {
+        const cfg = await getConfig();
+        if (!cfg.apiKey || !cfg.endpoint || !cfg.model) {
+          sendResponse({ ok: false, error: "请先扩展配置里填 API 地址 / Key / 模型" });
+          return;
+        }
+        const enCfg = Object.assign({}, cfg, { targetLang: "English" });
+        const result = await translateSingle(msg.text, enCfg);
+        sendResponse({ ok: true, result });
+        return;
+      }
     } catch (e) {
       sendResponse({
         ok: false,

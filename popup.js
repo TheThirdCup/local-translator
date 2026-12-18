@@ -12,6 +12,7 @@ const DEFAULTS = {
   deviceSourceLang: "en",
   skipRulesEnabled: false,
   skipRules: "",
+  replyBallEnabled: false,
   uiLang: "zh"
 };
 
@@ -65,6 +66,8 @@ const I18N = {
     skipRules: "免翻选择器（按 CSS 选择器跳过指定元素）",
     skipRulesHint: "开启后，下面列出的元素及其文字一律不翻译。每行一个选择器，例如 .stat-card、.price、code",
     skipRulesPh: ".stat-card\n.price\ncode",
+    replyBall: "回复助手悬浮球（中译英，方便写英文回复）",
+    replyBallHint: "开启后，网页右侧翻译球下方多出一个蓝色球；点它输入中文即可翻成英文并一键复制",
     deviceSourceLang: "本地翻译源语言",
     deviceStatusLabel: "语言包状态",
     devicePrepare: "下载语言包（首次，几百 MB）",
@@ -131,6 +134,8 @@ const I18N = {
     skipRules: "Never translate selectors (skip elements by CSS selector)",
     skipRulesHint: "When on, elements matching these selectors and their text are never translated. One selector per line, e.g. .stat-card, .price, code",
     skipRulesPh: ".stat-card\n.price\ncode",
+    replyBall: "Reply helper ball (Chinese to English, for writing replies)",
+    replyBallHint: "When on, a blue ball appears below the translate ball. Click it, type Chinese, and get an English translation you can copy with one tap.",
     deviceSourceLang: "On-device source language",
     deviceStatusLabel: "Language pack",
     devicePrepare: "Download language pack (first time, a few hundred MB)",
@@ -319,6 +324,7 @@ function load() {
     setSelectValue($("deviceSourceLang"), cfg.deviceSourceLang || "en");
     $("skipRulesEnabled").checked = !!cfg.skipRulesEnabled;
     $("skipRules").value = cfg.skipRules || "";
+    $("replyBallEnabled").checked = !!cfg.replyBallEnabled;
 
     markMainModelCombo();
     syncDevicePanel();
@@ -370,6 +376,7 @@ function collect() {
     deviceSourceLang: $("deviceSourceLang").value || "en",
     skipRulesEnabled: $("skipRulesEnabled").checked,
     skipRules: $("skipRules").value,
+    replyBallEnabled: $("replyBallEnabled").checked,
     uiLang: uiLang
   };
 }

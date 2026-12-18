@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format is based on 
 
 ---
 
+## [1.5.7] - 2026-12-18
+
+### Added / 新增
+
+- Added an optional **reply helper ball** for Chinese to English. Tick "Reply helper ball" in settings (off by default) and a blue ball appears just below the main translate ball. Click it to open a small panel: type Chinese, hit Translate, and the English version appears below with a Copy button for pasting into GitHub, Discord or anywhere. The source is always Chinese and the target always English, independent of the page translation target language. Copy falls back to `execCommand` when the Clipboard API is blocked. Both balls follow the UI language switch.
+- 新增可选的**回复助手悬浮球**（中译英）。在设置里勾选"回复助手悬浮球"（默认关），翻译球下方会出现一个蓝色球。点它弹出小窗：输入中文、点翻译，下方显示英文并带复制按钮，方便贴到 GitHub、Discord 等地方回复。源语言固定中文、目标固定英文，不受页面翻译目标语言影响。剪贴板 API 被拦时自动回退到 `execCommand`。两个球都跟随界面语言切换。
+
+---
+
 ## [1.5.6] - 2026-12-17
 
 ### Added / 新增
