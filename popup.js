@@ -1,7 +1,7 @@
 const DEFAULTS = {
   endpoint: "",
   apiKey: "",
-  model: "",
+  model: "gpt-6.3-astra",
   targetLang: "简体中文",
   systemPrompt: "",
   replaceMode: false,
@@ -42,34 +42,28 @@ const $ = (id) => document.getElementById(id);
 // Locale of the extension UI only (not the translation target language).
 const I18N = {
   zh: {
-    badge: "100% 本地",
+    general: "翻译偏好", models: "模型连接", advanced: "高级设置",
+    saveFailed: "保存失败，请检查浏览器存储空间。",
     endpoint: "API 地址",
-    endpointHint: "完整的 Chat Completions 地址，带 /v1/chat/completions",
+    endpointHint: "填写完整地址，包含 /v1/chat/completions。",
     apiKey: "API Key",
-    apiKeyHint: "只保存在本机浏览器，不会上传",
-    model: "模型（可搜索 / 手填）",
+    apiKeyHint: "密钥保存在本机，请求会携带密钥发往上方地址。",
+    model: "翻译模型",
     searchModel: "搜索模型名…",
     targetLang: "目标语言",
-    noModelsYet: "尚未探测模型（点「探测全部可用模型」）",
+    noModelsYet: "可直接输入模型 ID，或先点「探测模型」。",
     noneUsable: "探测到的模型均不可用，请检查 Key 或稍后重探",
     noMatch: "无匹配模型",
-    catalogIdle: "点「探测全部可用模型」实测该站点模型，下拉里只列出可用项，可搜索选择。",
+    catalogIdle: "可手填模型 ID。探测会逐个试用模型，可能产生费用。",
     catalogInfo: (total, ok, time) => `已探测 ${total} 个模型，可用 ${ok} 个${time ? " · " + time : ""}。下拉仅列出可用模型，点模型框搜索选择。`,
-    replaceMode: "纯译文模式（只显示译文）",
-    replaceModeHint: "勾选后只显示译文；不勾选则双语对照显示",
-    autoNav: "持续翻译模式（跳转页面后自动翻译）",
-    autoNavHint: "开启后，本页面跳转到新页面、或刷新页面时会自动开始翻译；关闭则恢复手动点球",
-    parallel: "并发数量（翻译速度）",
-    parallelHint: "同时翻译的批次数量，1–8，默认 3。越大越快，但太容易撞限流，建议 3–5",
-    cache: "翻译缓存（相同内容不再重复请求）",
-    cacheHint: "相同文字只翻一次，存在本机；换模型/语言/提示词会自动用新缓存",
-    device: "双引擎：菜单等短文字用浏览器本地翻译",
-    deviceHint: "导航、按钮、页脚等短文字走内置模型（免费、离线、不限流）；正文仍用大模型。语言包按「源语言→目标语言」配对下载，切换源/目标语言会自动重新检测；未就绪时自动回退大模型",
-    skipRules: "免翻选择器（按 CSS 选择器跳过指定元素）",
-    skipRulesHint: "开启后，下面列出的元素及其文字一律不翻译。每行一个选择器，例如 .stat-card、.price、code",
+    replaceMode: "只显示译文", replaceModeHint: "关闭时保留原文，双语对照阅读。",
+    autoNav: "自动翻译", autoNavHint: "打开或刷新页面时自动开始翻译。",
+    parallel: "并发批次", parallelHint: "可选 1–8，默认 3。遇到限流时调低。",
+    cache: "翻译缓存", cacheHint: "在本机复用译文，减少重复请求。",
+    device: "浏览器本地翻译", deviceHint: "菜单和按钮优先使用本地语言包，未就绪时改用配置的模型。正文仍使用模型。",
+    skipRules: "跳过指定元素", skipRulesHint: "每行一个 CSS 选择器，匹配的内容不翻译。",
     skipRulesPh: ".stat-card\n.price\ncode",
-    replyBall: "回复助手悬浮球（翻译文字，方便写外语回复）",
-    replyBallHint: "开启后，网页右侧翻译球下方多出一个蓝色球；点它输入文字即可翻译并一键复制。语言可在下方配置。",
+    replyBall: "回复助手", replyBallHint: "在网页右侧显示蓝色浮球，翻译并润色回复。",
     replyLangHint: "源语言与目标语言不能相同；也可在悬浮球弹窗里随时切换",
     replySwap: "互换源语言和目标语言",
     deviceSourceLang: "本地翻译源语言",
@@ -77,7 +71,7 @@ const I18N = {
     devicePrepare: "下载语言包（首次，几百 MB）",
     save: "保存设置",
     test: "测试连接",
-    discover: "探测全部可用模型",
+    discover: "探测模型",
     clearCache: "清空翻译缓存",
     usageTitle: "使用说明 / 快捷键",
     sc1: "翻译 / 还原当前页面",
@@ -112,34 +106,28 @@ const I18N = {
     devDownloadFail: (e) => "下载失败：" + e
   },
   en: {
-    badge: "100% Local",
+    general: "Translation", models: "Connection", advanced: "Advanced",
+    saveFailed: "Could not save. Check browser storage.",
     endpoint: "API endpoint",
     endpointHint: "Full Chat Completions URL, ending with /v1/chat/completions",
     apiKey: "API Key",
-    apiKeyHint: "Stored only in this browser, never uploaded",
-    model: "Model (search / type)",
+    apiKeyHint: "Stored locally and sent to the endpoint above with requests.",
+    model: "Translation model",
     searchModel: "Search models…",
     targetLang: "Target language",
-    noModelsYet: "No models probed yet (click “Probe available models”)",
+    noModelsYet: "Type a model ID or click “Probe models”.",
     noneUsable: "None of the probed models worked. Check the key or retry later.",
     noMatch: "No matching model",
-    catalogIdle: "Click “Probe available models” to test this relay. Only working models are listed.",
+    catalogIdle: "Enter a model ID. Probing may incur charges.",
     catalogInfo: (total, ok, time) => `${total} models probed, ${ok} working${time ? " · " + time : ""}. Only working models are listed; click the model box to search.`,
-    replaceMode: "Translation-only mode (hide original text)",
-    replaceModeHint: "Checked: show translation only. Unchecked: show original and translation side by side.",
-    autoNav: "Continuous mode (auto-translate on page navigation)",
-    autoNavHint: "When on, navigating or reloading this tab auto-translates the new page. Off returns to manual button.",
-    parallel: "Concurrency (translation speed)",
-    parallelHint: "Batches translated at once, 1–8, default 3. Higher is faster but may hit rate limits; 3–5 recommended.",
-    cache: "Translation cache (skip repeated text)",
-    cacheHint: "Each text is translated once and cached locally. Changing model/language/prompt starts a fresh cache.",
-    device: "Dual engine: translate short UI text on-device",
-    deviceHint: "Nav/buttons/footers use the built-in model (free, offline, no rate limit); body text uses the LLM. Language packs are per source→target pair; switching either language re-checks automatically. Falls back to the LLM when not ready.",
-    skipRules: "Never translate selectors (skip elements by CSS selector)",
-    skipRulesHint: "When on, elements matching these selectors and their text are never translated. One selector per line, e.g. .stat-card, .price, code",
+    replaceMode: "Translation only", replaceModeHint: "Turn off to read both languages together.",
+    autoNav: "Auto-translate", autoNavHint: "Translate when a page opens or reloads.",
+    parallel: "Concurrent batches", parallelHint: "1–8, default 3. Reduce if rate-limited.",
+    cache: "Translation cache", cacheHint: "Reuse local translations to reduce requests.",
+    device: "On-device translation", deviceHint: "Use local packs for menus and buttons when available. Use the configured model for articles and fallback.",
+    skipRules: "Skip elements", skipRulesHint: "Exclude matching elements. One CSS selector per line.",
     skipRulesPh: ".stat-card\n.price\ncode",
-    replyBall: "Reply helper ball (translate text for writing replies)",
-    replyBallHint: "When on, a blue ball appears below the translate ball. Click it, type text, and get a translation you can copy with one tap. Source and target languages are configurable below.",
+    replyBall: "Reply helper", replyBallHint: "Show a blue button to translate and polish replies.",
     replyLangHint: "Source and target must differ. You can also switch languages inside the ball's panel.",
     replySwap: "Swap source and target languages",
     deviceSourceLang: "On-device source language",
@@ -147,7 +135,7 @@ const I18N = {
     devicePrepare: "Download language pack (first time, a few hundred MB)",
     save: "Save settings",
     test: "Test connection",
-    discover: "Probe available models",
+    discover: "Probe models",
     clearCache: "Clear translation cache",
     usageTitle: "Usage / Shortcuts",
     sc1: "Translate / restore current page",
@@ -221,14 +209,17 @@ function t(key, ...args) {
   return typeof v === "function" ? v(...args) : v;
 }
 function applyI18n() {
+  document.documentElement.lang = uiLang === 'zh' ? 'zh-CN' : 'en';
+  $('replySwap').setAttribute('aria-label', t('replySwap'));
   document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.getAttribute("data-i18n")); });
   document.querySelectorAll("[data-i18n-ph]").forEach((el) => { el.placeholder = t(el.getAttribute("data-i18n-ph")); });
   document.querySelectorAll("[data-i18n-title]").forEach((el) => { el.title = t(el.getAttribute("data-i18n-title")); });
   document.querySelectorAll(".lang-switch button").forEach((b) => {
     b.classList.toggle("on", b.getAttribute("data-lang") === uiLang);
+    b.setAttribute('aria-pressed', String(b.dataset.lang === uiLang));
   });
   buildLanguageSelects();
-  if (modelCatalog) updateCatalogNote();
+  updateCatalogNote();
 }
 function buildLanguageSelects() {
   fillSelect($("targetLang"), TARGET_LANGS);
@@ -246,7 +237,7 @@ function fillSelect(sel, list) {
     opt.textContent = item[uiLang] || item.en;
     sel.appendChild(opt);
   }
-  if (prev && Array.from(sel.options).some((o) => o.value === prev)) sel.value = prev;
+  if (prev) setSelectValue(sel, prev);
 }
 // Preserve a saved value that isn't in the preset list (e.g. a custom label).
 function setSelectValue(sel, value) {
@@ -313,6 +304,27 @@ function markMainModelCombo() {
   attachCombo(combo);
 }
 
+const tabs = [...document.querySelectorAll('[role=tab]')];
+function showPage(id) {
+  for (const tab of tabs) {
+    const page = $(tab.getAttribute('aria-controls'));
+    page.hidden = page.id !== id;
+    tab.tabIndex = page.hidden ? -1 : 0;
+    tab.setAttribute('aria-selected', String(!page.hidden));
+  }
+  $('modelCombo').classList.remove('open');
+  document.querySelector('main').scrollTop = 0;
+}
+tabs.forEach((tab, index) => {
+  tab.addEventListener('click', () => showPage(tab.getAttribute('aria-controls')));
+  tab.addEventListener('keydown', e => {
+    if (!['ArrowRight', 'ArrowLeft'].includes(e.key)) return;
+    e.preventDefault();
+    const next = tabs[(index + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+    next.click(); next.focus();
+  });
+});
+$('version').textContent = 'v' + chrome.runtime.getManifest().version;
 // ---- load / collect -----------------------------------------------------
 function load() {
   chrome.storage.local.get(DEFAULTS, (cfg) => {
@@ -322,6 +334,7 @@ function load() {
     $("endpoint").value = cfg.endpoint || "";
     $("apiKey").value = cfg.apiKey || "";
     $("model").value = cfg.model || "";
+    showPage(cfg.endpoint && cfg.apiKey && cfg.model ? 'general' : 'models');
     setSelectValue($("targetLang"), cfg.targetLang || "简体中文");
     $("systemPrompt").value = cfg.systemPrompt || "";
     $("replaceMode").checked = !!cfg.replaceMode;
@@ -519,8 +532,14 @@ $("deviceEnabled").addEventListener("change", syncDevicePanel);
 
 $("save").addEventListener("click", () => {
   const cfg = collect();
-  if (!cfg.endpoint || !cfg.apiKey || !cfg.model) { setStatus(t("needFields"), "err"); return; }
+  if (!cfg.endpoint || !cfg.apiKey || !cfg.model) {
+    showPage('models');
+    setStatus(t('needFields'), 'err');
+    return;
+  }
   chrome.storage.local.set(cfg, () => {
+    if (chrome.runtime.lastError) { setStatus(t('saveFailed'), 'err'); return; }
+    $('parallelBatches').value = cfg.parallelBatches;
     setStatus(t("saved", cfg.autoTranslateOnNav ? t("savedAuto") : ""), "ok");
     refreshDeviceStatus();
   });

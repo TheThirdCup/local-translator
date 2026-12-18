@@ -1,6 +1,6 @@
 "use strict";
 
-const LT_VERSION = "2026-12-17a-skip-rules"; // optional user-defined "never translate" CSS selectors
+const LT_VERSION = chrome.runtime.getManifest?.().version || "1.5.10";
 console.info("[Local Translator] content.js build " + LT_VERSION + " loaded");
 
 // Runs in every page. Collects translatable TEXT NODES, asks the background
@@ -97,7 +97,7 @@ let pageT = PAGE_I18N.zh;
 function applyPageLang(lang) {
   pageLang = lang === "en" ? "en" : "zh";
   pageT = PAGE_I18N[pageLang];
-  if (fab) setFabState(hasTranslations() ? "translated" : "idle");
+  if (fab) setFabState(busy && !preparing ? "busy" : hasTranslations() ? "translated" : "idle");
   if (bubble && bubble.querySelector(".lt-bubble-btn")) {
     bubble.querySelector(".lt-bubble-btn").textContent = pageT.bubble;
   }
@@ -116,6 +116,7 @@ let spanOwner = new WeakMap(); // injected span -> node it belongs to
 let translatedAttrs = []; // [{ el, attr, original, translation }]
 let attrTranslated = new WeakMap(); // el -> Map<attr, record>
 let busy = false;
+let preparing = false;
 let runId = 0; // increments on navigation to cancel in-flight translation
 let reapplyObserver = null; // watches SPA re-renders that overwrite our text
 let restoring = false; // true while we put originals back, ignore mutations
@@ -135,7 +136,7 @@ function isPureSymbol(s) {
 
 // No translatable letters at all — pure numbers ("5,822"), dates, punctuation.
 function hasNoWords(s) {
-  return /\S/.test(s) && !/[A-Za-z\u4e00-\u9fff]/.test(s);
+  return /\S/.test(s) && !/\p{L}/u.test(s);
 }
 
 // Compact letter+digit tokens are identifiers, not prose: version chips
@@ -201,8 +202,7 @@ function nodeOK(node) {
   if (isIdentifierLike(text)) return false;
   // Pure numeric date forms: 12月14日, 2026-12-15, 12/15 — leave as data.
   if (/^[\d\s\-/.,:年月日月号]+$/.test(text) && /\d/.test(text)) return false;
-  const letters = (stripNonWords(text).match(/[A-Za-z\u4e00-\u9fff]/g) || []).length;
-  if (letters < 1) return false;
+  if (!/\p{L}/u.test(stripNonWords(text))) return false;
   if (!isVisible(p)) return false;
   return true;
 }
@@ -281,12 +281,11 @@ function collectAttrUnits() {
       if (text.length < MIN_LEN || text.length > MAX_LEN) continue;
       if (hasNoWords(text) || isIdentifierLike(text)) continue;
       if (/^[\d\s\-/.,:年月号]+$/.test(text) && /\d/.test(text)) continue;
-      const letters = (stripNonWords(text).match(/[A-Za-z\u4e00-\u9fff]/g) || []).length;
-      if (letters < 1) continue;
+      if (!/\p{L}/u.test(stripNonWords(text))) continue;
       // Already translated this exact attribute on this element?
       let done = attrTranslated.get(el);
       if (done && done.has(attr)) continue;
-      out.push({ el, attr, text });
+      out.push({ kind: "attr", el, attr, text, original: value });
     }
   }
   return out;
@@ -326,6 +325,7 @@ function renderNodeTranslation(node, text, mode) {
   if (translatedNodes.has(node)) return;
   const original = node.nodeValue;
   if (mode === "replace") {
+    text = original.match(/^\s*/)[0] + text.trim() + original.match(/\s*$/)[0];
     node.nodeValue = text;
     translatedNodes.set(node, { original, translation: text, mode: "replace" });
   } else {
@@ -345,9 +345,12 @@ function renderNodeTranslation(node, text, mode) {
 
 function restoreAll() {
   restoring = true;
+  clearTimeout(reapplyTimer);
+  reapplyTimer = null;
+  pendingRecords = [];
   for (const [node, rec] of translatedNodes.entries()) {
     if (rec.mode === "replace") {
-      node.nodeValue = rec.original;
+      if (node.nodeValue === rec.translation) node.nodeValue = rec.original;
     } else if (rec.span && rec.span.parentNode) {
       rec.span.parentNode.removeChild(rec.span);
     }
@@ -355,7 +358,7 @@ function restoreAll() {
   translatedNodes.clear();
   spanOwner = new WeakMap();
   for (const rec of translatedAttrs) {
-    try { rec.el.setAttribute(rec.attr, rec.original); } catch (e) { /* detached node */ }
+    if (rec.el.getAttribute(rec.attr) === rec.translation) rec.el.setAttribute(rec.attr, rec.original);
   }
   translatedAttrs = [];
   attrTranslated = new WeakMap();
@@ -382,23 +385,24 @@ let reapplyTimer = null;
 let pendingRecords = [];
 
 function reapplyNode(node, rec) {
-  if (!node.parentNode || rec.retries >= MAX_REAPPLY) return;
+  if (!node.parentNode || node.isConnected === false ||
+      (node.nodeValue !== rec.original && !(rec.mode === 'replace' && node.nodeValue === rec.translation))) {
+    // A virtual list can reinsert this same Text object after the observer runs.
+    if (rec.mode === 'replace' && node.nodeValue === rec.translation) node.nodeValue = rec.original;
+    translatedNodes.delete(node);
+    if (rec.span?.parentNode) rec.span.parentNode.removeChild(rec.span);
+    return;
+  }
+  if (rec.retries >= MAX_REAPPLY) return;
   if (rec.mode === "replace") {
     // Only overwrite if the framework put the original string back.
     if (node.nodeValue !== rec.original) return;
     rec.retries = (rec.retries || 0) + 1;
     node.nodeValue = rec.translation;
   } else {
-    let touched = false;
-    if (node.nodeValue === rec.original) {
-      rec.retries = (rec.retries || 0) + 1;
-      node.nodeValue = rec.translation;
-      touched = true;
-    }
     // Framework may have removed the inline translation span.
     if (!rec.span || !rec.span.parentNode) {
-      if (!touched) rec.retries = (rec.retries || 0) + 1;
-      if (rec.retries > MAX_REAPPLY) return;
+      rec.retries = (rec.retries || 0) + 1;
       const span = document.createElement("span");
       span.className = "lt-inline-translation";
       span.setAttribute("data-lt-skip", "1");
@@ -414,6 +418,12 @@ function reapplyAttr(el) {
   const recs = attrTranslated.get(el);
   if (!recs) return;
   for (const [attr, rec] of recs) {
+    const value = el.getAttribute(attr);
+    if (value !== rec.original && value !== rec.translation) {
+      recs.delete(attr);
+      translatedAttrs = translatedAttrs.filter(item => item !== rec);
+      continue;
+    }
     if (rec.retries >= MAX_REAPPLY) continue;
     if (el.getAttribute(attr) !== rec.original) continue;
     rec.retries = (rec.retries || 0) + 1;
@@ -422,6 +432,7 @@ function reapplyAttr(el) {
 }
 
 function flushReapply() {
+  reapplyTimer = null;
   const records = pendingRecords;
   pendingRecords = [];
   if (restoring || !hasTranslations()) return;
@@ -433,6 +444,8 @@ function flushReapply() {
       reapplyAttr(m.target);
     } else if (m.type === "childList") {
       for (const removed of m.removedNodes) {
+        const self = translatedNodes.get(removed);
+        if (self) reapplyNode(removed, self);
         const owner = spanOwner.get(removed);
         if (!owner) continue;
         const rec = translatedNodes.get(owner);
@@ -440,16 +453,21 @@ function flushReapply() {
       }
     }
   }
+  if (!busy && !hasTranslations()) setFabState('idle');
 }
 
 function startReapplyObserver() {
   if (reapplyObserver) return;
   if (typeof MutationObserver === "undefined") return;
   reapplyObserver = new MutationObserver((records) => {
-    if (restoring || !hasTranslations() || busy) return;
-    pendingRecords.push(...records);
-    if (reapplyTimer) clearTimeout(reapplyTimer);
-    reapplyTimer = setTimeout(flushReapply, REAPPLY_DELAY);
+    if (restoring || !hasTranslations()) return;
+    for (const m of records) {
+      if (translatedNodes.has(m.target) || attrTranslated.has(m.target) ||
+          (m.type === 'childList' && Array.from(m.removedNodes).some(n => spanOwner.has(n) || translatedNodes.has(n)))) {
+        pendingRecords.push(m);
+      }
+    }
+    if (pendingRecords.length && !reapplyTimer) reapplyTimer = setTimeout(flushReapply, REAPPLY_DELAY);
   });
   reapplyObserver.observe(document.documentElement || document.body, {
     subtree: true,
@@ -526,7 +544,23 @@ function scheduleAutoTranslate(delay = 1000) {
 // --- page translation ----------------------------------------------------
 async function translatePage(auto = false) {
   if (busy) return "busy";
+  const myRun = ++runId;
+  busy = true;
+  preparing = true;
+  try {
+    return await translateRun(auto, myRun);
+  } finally {
+    if (myRun === runId) {
+      preparing = false;
+      busy = false;
+      setFabState(hasTranslations() ? "translated" : "idle");
+    }
+  }
+}
+
+async function translateRun(auto, myRun) {
   const cfg = await readConfig();
+  if (myRun !== runId) return "cancelled";
   if (!cfg) {
     if (!auto) showToast(pageT.stale, 3500);
     return "no-config";
@@ -535,14 +569,13 @@ async function translatePage(auto = false) {
   // Text nodes (viewport-ordered) first, then attribute units. Both go through
   // the same batch/cache/device pipeline; only the render step differs.
   const units = []
-    .concat(collectNodes().map((n) => ({ kind: "node", node: n, text: n.nodeValue.trim() })))
-    .concat(collectAttrUnits().map((a) => ({ kind: "attr", el: a.el, attr: a.attr, text: a.text })));
+    .concat(collectNodes().map((n) => ({ kind: "node", node: n, original: n.nodeValue, text: n.nodeValue.trim() })))
+    .concat(collectAttrUnits());
   if (units.length === 0) {
     if (!auto) showToast(pageT.noBlocks);
     return "no-blocks";
   }
-  const myRun = ++runId;
-  busy = true;
+  preparing = false;
   setFabState("busy");
   showToast(`[${LT_VERSION}] ${pageT.starting(units.length)}`, 2000);
 
@@ -553,6 +586,8 @@ async function translatePage(auto = false) {
   let cancelled = false;
   let rateLimited = false;
   let limitMessage = "";
+  let fatal = "";
+  let skipped = 0;
   // Run a few batches at once. Node-level translation creates many small
   // batches; doing them strictly one-by-one (plus a 200ms gap) was the main
   // speed cost. Capped parallelism keeps it fast without hammering the relay.
@@ -565,7 +600,7 @@ async function translatePage(auto = false) {
   const runners = new Array(Math.min(parallel, batches.length)).fill(0).map(async () => {
     while (true) {
       if (myRun !== runId) { cancelled = true; return; }
-      if (rateLimited) return; // a sibling hit the account limit; stop taking work
+      if (rateLimited || fatal) return;
       const idx = cursor++;
       if (idx >= batches.length) return;
       const batch = batches[idx];
@@ -579,15 +614,24 @@ async function translatePage(auto = false) {
         if (res && res.rateLimited) {
           rateLimited = true;
           limitMessage = res.error || pageT.rateLimitFallback;
-          return;
-        } else if (res && res.ok && Array.isArray(res.results)) {
+        } else if (res?.fatal) {
+          fatal = res.status ? `HTTP ${res.status}` : (pageLang === 'zh' ? '请检查翻译配置' : 'Check translation settings');
+        }
+        if (Array.isArray(res?.results)) {
           batch.forEach((u, j) => {
             const t = res.results[j];
-            if (!t || t === texts[j]) return;
-            if (u.kind === "attr") renderAttrTranslation(u.el, u.attr, t);
-            else renderNodeTranslation(u.node, t, mode);
+            if (typeof t !== 'string' || !t.trim()) { failed++; return; }
+            const target = u.kind === 'attr' ? u.el : u.node;
+            const now = u.kind === 'attr' ? target.getAttribute(u.attr) : target.nodeValue;
+            if (target.isConnected === false || now !== u.original) { skipped++; return; }
+            try {
+              if (t !== texts[j]) {
+                if (u.kind === "attr") renderAttrTranslation(u.el, u.attr, t);
+                else renderNodeTranslation(u.node, t, mode);
+              }
+              done++;
+            } catch { failed++; }
           });
-          done += batch.length;
           if (res.cacheHits) cacheHits += res.cacheHits;
           if (res.deviceHits) deviceHits += res.deviceHits;
         } else {
@@ -600,17 +644,18 @@ async function translatePage(auto = false) {
   });
   await Promise.all(runners);
   if (cancelled || myRun !== runId) return "cancelled";
-  busy = false;
-  setFabState(hasTranslations() ? "translated" : "idle");
-  const hitNote = `${cacheHits ? pageT.cacheNote(cacheHits) : ""}${deviceHits ? pageT.deviceNote(deviceHits) : ""}`;
-  if (rateLimited) showToast(pageT.rateLimited(limitMessage, done, hitNote), 6000);
+  const remaining = units.length - done - failed;
+  const note = remaining > 0 ? (pageLang === 'zh' ? `，跳过 ${skipped} 处，未处理 ${remaining-skipped} 处` : `, ${skipped} skipped, ${remaining-skipped} pending`) : '';
+  const hitNote = `${cacheHits ? pageT.cacheNote(cacheHits) : ""}${deviceHits ? pageT.deviceNote(deviceHits) : ""}${note}`;
+  if (rateLimited || fatal) showToast(`${limitMessage || fatal}: ${pageT.failed(done, failed, hitNote)}`, 6000);
   else if (failed > 0) showToast(pageT.failed(done, failed, hitNote), 4000);
   else showToast(pageT.done(done, hitNote), 2500);
-  return "done";
+  return failed ? "failed" : "done";
 }
 
 function cancelTranslation(notify, keepTranslations) {
   runId++;
+  preparing = false;
   busy = false;
   if (!keepTranslations) restoreAll();
   setFabState(hasTranslations() ? "translated" : "idle");
@@ -618,6 +663,7 @@ function cancelTranslation(notify, keepTranslations) {
 }
 
 function togglePage() {
+  if (preparing) return;
   if (busy) {
     cancelTranslation(true, true);
     return;
@@ -738,6 +784,7 @@ function saveReplyLangs() {
 // Keep source and target distinct. When a pick would make them equal, swap the
 // other side to the previous value so the two always differ.
 function onReplyLangPick(which, value) {
+  invalidateReply();
   if (which === "src") {
     if (value === replyTargetLang) {
       replyTargetLang = replySourceLang;
@@ -757,6 +804,7 @@ function onReplyLangPick(which, value) {
 }
 
 function swapReplyLangs() {
+  invalidateReply();
   const t = replySourceLang;
   replySourceLang = replyTargetLang;
   replyTargetLang = t;
@@ -773,6 +821,7 @@ function applyReplyLangs(src, dst) {
   const d = dst && REPLY_LANGS.some((l) => l.v === dst) ? dst : "English";
   if (s === d) return; // ignore an invalid/identical pair from storage
   if (s === replySourceLang && d === replyTargetLang) return; // no real change
+  invalidateReply();
   replySourceLang = s;
   replyTargetLang = d;
   refreshReplyLangSelects();
@@ -782,9 +831,14 @@ function applyReplyLangs(src, dst) {
 // Bumping the token cancels any translation still in flight so a late reply
 // can't repopulate the panel the user just cleared.
 function resetReplyPanel() {
+  invalidateReply();
+  const input = replyPanel?.querySelector('.lt-reply-input');
+  if (input) input.value = '';
+}
+
+function invalidateReply() {
   replyToken++;
   if (!replyPanel) return;
-  const input = replyPanel.querySelector(".lt-reply-input");
   const result = replyPanel.querySelector(".lt-reply-result");
   const resultWrap = replyPanel.querySelector(".lt-reply-result-wrap");
   const polishedSource = replyPanel.querySelector(".lt-reply-polished-source");
@@ -794,7 +848,6 @@ function resetReplyPanel() {
   const polishBtn = replyPanel.querySelector(".lt-reply-polish");
   const translateBtn = replyPanel.querySelector(".lt-reply-translate");
   replyLastSource = "";
-  if (input) input.value = "";
   if (result) result.textContent = "";
   if (resultWrap) resultWrap.classList.remove("lt-has-result");
   if (polishedSource) polishedSource.textContent = "";
@@ -825,17 +878,17 @@ function createReplyUi() {
     const opening = !replyPanel.classList.contains("lt-on");
     replyPanel.classList.toggle("lt-on", opening);
     if (opening) {
+      resetReplyPanel();
       // Re-read the persisted UI language before drawing. The storage
       // onChanged event can be missed (panel built before the switch,
       // background tab, or no page reload), leaving pageT stale. Reading here
-      // makes opening the panel authoritative for language. applyPageLang()
-      // already redraws every static label, so reset last to clear content.
+      // makes opening the panel authoritative for language. Never clear the
+      // draft after awaiting storage: the user may already be typing.
       (async () => {
         try {
           const r = await new Promise((res) => chrome.storage.local.get({ uiLang: "zh" }, res));
           applyPageLang(r.uiLang);
         } catch (e) { /* keep whatever language we have */ }
-        resetReplyPanel();
       })();
     }
   });
@@ -899,6 +952,7 @@ function createReplyUi() {
   const dstSel = replyPanel.querySelector(".lt-reply-dst");
   const swapBtn = replyPanel.querySelector(".lt-reply-swap");
 
+  input.addEventListener('input', invalidateReply);
   srcSel.addEventListener("change", () => onReplyLangPick("src", srcSel.value));
   dstSel.addEventListener("change", () => onReplyLangPick("dst", dstSel.value));
   swapBtn.addEventListener("click", (e) => { e.stopPropagation(); swapReplyLangs(); });
@@ -906,6 +960,7 @@ function createReplyUi() {
   translateBtn.addEventListener("click", async (e) => {
     e.stopPropagation();
     const text = input.value.trim();
+    invalidateReply();
     if (!text) { result.textContent = pageT.replyEmpty; return; }
     const token = ++replyToken;
     translateBtn.disabled = true;
@@ -944,6 +999,7 @@ function createReplyUi() {
 
   copyBtn.addEventListener("click", async (e) => {
     e.stopPropagation();
+    if (!replyLastSource || replyLastSource !== input.value.trim()) return;
     const text = result.textContent || "";
     if (!text) return;
     try {
@@ -971,8 +1027,8 @@ function createReplyUi() {
   polishBtn.addEventListener("click", async (e) => {
     e.stopPropagation();
     const translated = result.textContent || "";
-    const source = replyLastSource || input.value.trim();
-    if (!translated || !source) return;
+    if (!translated || !replyLastSource || replyLastSource !== input.value.trim()) return;
+    const source = polishedSource.textContent || replyLastSource;
     const token = ++replyToken;
     polishBtn.disabled = true;
     polishBtn.textContent = pageT.replyPolishing;
@@ -982,14 +1038,12 @@ function createReplyUi() {
         sourceLang: replySourceLang, targetLang: replyTargetLang
       });
       if (token !== replyToken) return; // panel was closed/reset while waiting
-      if (res && res.ok && res.result) {
+      if (res && res.ok && res.result && res.source) {
         result.textContent = res.result;
         // Show the polished original beside the polished translation so the
         // user can see exactly what changed on both sides.
-        if (res.source) {
-          polishedSource.textContent = res.source;
-          polishedSourceWrap.classList.remove("lt-hide");
-        }
+        polishedSource.textContent = res.source;
+        polishedSourceWrap.classList.remove("lt-hide");
         polishBtn.textContent = pageT.replyPolished;
       } else {
         polishBtn.textContent = pageT.replyPolishFail;
@@ -1000,7 +1054,7 @@ function createReplyUi() {
     } finally {
       if (token === replyToken) {
         polishBtn.disabled = false;
-        setTimeout(() => { polishBtn.textContent = pageT.replyPolish; }, 1600);
+        setTimeout(() => { if (token === replyToken) polishBtn.textContent = pageT.replyPolish; }, 1600);
       }
     }
   });
@@ -1032,6 +1086,7 @@ else document.addEventListener("DOMContentLoaded", initReplyUi, { once: true });
 
 // --- stop translating when the page changes ------------------------------
 function onPageChange(allowAuto = true) {
+  hideBubble();
   if (busy || hasTranslations()) {
     cancelTranslation(false, false);
   }
@@ -1065,6 +1120,7 @@ startReapplyObserver();
 // --- selection bubble ----------------------------------------------------
 let bubble = null;
 let selectionText = "";
+let selectionVersion = 0;
 
 function ensureBubble() {
   if (bubble) return bubble;
@@ -1078,12 +1134,14 @@ function ensureBubble() {
   bubble.querySelector(".lt-bubble-btn").addEventListener("click", async (e) => {
     e.stopPropagation();
     if (!selectionText) return;
+    const version = ++selectionVersion;
     const btn = bubble.querySelector(".lt-bubble-btn");
     const result = bubble.querySelector(".lt-bubble-result");
     btn.textContent = "...";
     result.textContent = "";
     try {
       const res = await chrome.runtime.sendMessage({ type: "translate-single", text: selectionText });
+      if (version !== selectionVersion) return;
       if (res && res.ok) {
         result.textContent = res.result;
         btn.textContent = pageT.bubbleDone;
@@ -1092,6 +1150,7 @@ function ensureBubble() {
         btn.textContent = pageT.bubbleRetry;
       }
     } catch (err) {
+      if (version !== selectionVersion) return;
       result.textContent = pageT.fail + String(err);
       btn.textContent = pageT.bubbleRetry;
     }
@@ -1100,6 +1159,7 @@ function ensureBubble() {
 }
 
 function positionBubble(x, y) {
+  selectionVersion++;
   ensureBubble();
   bubble.querySelector(".lt-bubble-result").textContent = "";
   bubble.querySelector(".lt-bubble-btn").textContent = pageT.bubble;
@@ -1109,6 +1169,8 @@ function positionBubble(x, y) {
 }
 
 function hideBubble() {
+  selectionVersion++;
+  selectionText = '';
   if (bubble) bubble.style.display = "none";
 }
 
@@ -1147,7 +1209,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       y = rect.top + window.scrollY;
     }
     positionBubble(x, y);
+    const version = selectionVersion;
     setTimeout(() => {
+      if (version !== selectionVersion) return;
       const btn = bubble && bubble.querySelector(".lt-bubble-btn");
       if (btn) btn.click();
     }, 30);

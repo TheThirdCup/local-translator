@@ -32,7 +32,7 @@ function getConfig() {
       {
         endpoint: "",
         apiKey: "",
-        model: "",
+        model: "gpt-6.3-astra",
         targetLang: "简体中文",
         systemPrompt: "",
         cacheEnabled: true,
@@ -128,12 +128,22 @@ async function callAPI(messages, config, temperature) {
       }),
       signal: controller.signal
     });
+    return await readAPIResponse(res);
   } catch (e) {
-    if (e && e.name === "AbortError") throw new Error("请求超时(22s)已中止");
+    if (e && e.name === "AbortError") e = new Error("请求超时(22s)已中止");
+    e.transient = controller.signal.aborted || !res || [408, 500, 502, 503, 504].includes(res.status);
+    if (res && !res.ok) {
+      e.status = res.status;
+      e.fatal = [400, 401, 402, 403, 404, 405, 422].includes(res.status);
+      if (res.status === 429) e.rateLimited = true;
+    }
     throw e;
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function readAPIResponse(res) {
   if (!res.ok) {
     const txt = (await res.text()).slice(0, 300);
     if (res.status === 429) {
@@ -152,7 +162,7 @@ async function callAPI(messages, config, temperature) {
   const content = data && data.choices && data.choices[0] && data.choices[0].message
     ? data.choices[0].message.content
     : "";
-  if (!content) throw new Error("接口返回空内容");
+  if (typeof content !== 'string' || !content.trim()) throw new Error("接口返回空内容");
   return content;
 }
 
@@ -175,7 +185,7 @@ async function mapWithConcurrency(items, limit, worker) {
 //    and a quick retry often succeeds — far cheaper than 12 single calls);
 // 2) for any slots still missing, translate them in parallel (capped) instead
 //    of serially, so one slow item can't stall the entire batch.
-async function translateBatch(texts, config) {
+async function translateBatch(texts, config, failure = {}) {
   const plainTexts = texts.map((t) => (typeof t === "string" ? t : (t && t.text) || ""));
   const instruction =
     `Translate each numbered line into ${config.targetLang}.\n` +
@@ -189,46 +199,38 @@ async function translateBatch(texts, config) {
     { role: "user", content: instruction }
   ];
 
-  let decoded = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const out = await callAPI(batchMessages, config);
-      decoded = decodeBatch(out, texts.length);
-      if (decoded.some((r) => r !== null && r !== undefined && r !== "")) break;
-    } catch (e) {
-      // Account-level rate limit affects every subsequent call too. Stop now.
-      if (e && e.rateLimited) throw e;
-      decoded = null;
-    }
+  // A failed request is not a formatting problem. Only fill gaps in a
+  // successful response, never turn an outage into N single requests.
+  let out;
+  try {
+    out = await callAPI(batchMessages, config);
+  } catch (e) {
+    if (!e.transient || e.fatal || e.rateLimited) throw e;
+    out = await callAPI(batchMessages, config);
   }
-  if (!decoded) decoded = new Array(texts.length).fill(null);
+  const decoded = decodeBatch(out, texts.length);
 
   // Parallel single-item fallback for missing slots (max 4 at a time).
   const missing = [];
   for (let i = 0; i < texts.length; i++) {
     if (decoded[i] === null || decoded[i] === undefined || decoded[i] === "") missing.push(i);
   }
+  let stop = false;
   await mapWithConcurrency(missing, 4, async (i) => {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        decoded[i] = normalizeNewlines(await callAPI(
-          [
-            { role: "system", content: buildPrompt(config) },
-            { role: "user", content: plainTexts[i] }
-          ],
-          config
-        ));
-        return;
-      } catch (e) {
-        if (e && e.rateLimited) throw e; // whole-account limit: abort the batch
-        const msg = String(e && e.message ? e.message : e);
-        if (msg.includes("429") && attempt < 2) {
-          await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
-          continue;
-        }
-        decoded[i] = plainTexts[i]; // leave original rather than lose content
-        return;
+    if (stop) return;
+    try {
+      decoded[i] = normalizeNewlines(await callAPI([
+        { role: "system", content: buildPrompt(config) },
+        { role: "user", content: plainTexts[i] }
+      ], config));
+    } catch (e) {
+      // A bad input can affect just one item. For account errors stop
+      // scheduling, but drain in-flight requests and keep completed slots.
+      if (e.rateLimited || (e.fatal && ![400, 422].includes(e.status))) {
+        stop = true;
+        failure.error ??= e;
       }
+      decoded[i] = null;
     }
   });
   return decoded;
@@ -397,7 +399,8 @@ async function translateWithDevice(texts, cfg) {
   await mapWithConcurrency(texts.map((t, i) => ({ t, i })), 4, async (item) => {
     const t = item.t;
     // Already in the target language: pass through, don't round-trip.
-    if (target.startsWith("zh") && /[\u4e00-\u9fff]/.test(t) && !/[A-Za-z]/.test(t)) {
+    if (target.startsWith("zh") && !/^(ja|ko|zh)(-|$)/i.test(source) &&
+        /\p{Script=Han}/u.test(t) && !/[^\p{Script=Han}\p{P}\p{S}\p{N}\s]/u.test(t)) {
       results[item.i] = t;
       return;
     }
@@ -424,8 +427,9 @@ function quickHash(s) {
   for (let i = 0; i < s.length; i++) h = (((h << 5) + h) + s.charCodeAt(i)) | 0;
   return (h >>> 0).toString(36);
 }
-function cacheFingerprint(cfg) {
-  return quickHash([cfg.endpoint, cfg.model, cfg.targetLang, cfg.systemPrompt || ""].join("\u0001"));
+function cacheFingerprint(cfg, device = false) {
+  const source = device ? ['device', cfg.deviceSourceLang || 'en'] : ['model', cfg.endpoint, cfg.model, cfg.systemPrompt || ''];
+  return 'v2_' + quickHash(JSON.stringify([cfg.targetLang, ...source]));
 }
 function cacheKey(fp, text) {
   return CACHE_PREFIX + fp + "_" + quickHash(text);
@@ -445,12 +449,14 @@ function ensureCacheIndex() {
   return cacheInitPromise;
 }
 // Returns { results, hits }; hits[i] = true when texts[i] came from cache.
-async function cacheLookup(cfg, texts) {
+async function cacheLookup(cfg, texts, uiHints) {
   await ensureCacheIndex();
   const fp = cacheFingerprint(cfg);
   // null entries are already resolved locally (e.g. language-name fields) —
   // give them a harmless key so quickHash never sees a non-string.
-  const keys = texts.map((t) => (typeof t === "string" ? cacheKey(fp, t) : ""));
+  const deviceFp = cacheFingerprint(cfg, true);
+  const keys = texts.map((t,i) => typeof t === 'string'
+    ? cacheKey(cfg.deviceEnabled !== false && uiHints[i] === 1 ? deviceFp : fp, t) : '');
   const lookupKeys = keys.filter(Boolean);
   const found = lookupKeys.length
     ? await new Promise((resolve) => chrome.storage.local.get(lookupKeys, resolve))
@@ -469,9 +475,9 @@ async function cacheLookup(cfg, texts) {
   });
   return { results, hits };
 }
-async function cacheStore(cfg, pairs) {
+async function cacheStore(cfg, pairs, device = false) {
   await ensureCacheIndex();
-  const fp = cacheFingerprint(cfg);
+  const fp = cacheFingerprint(cfg, device);
   const now = Date.now();
   const toSet = {};
   for (const p of pairs) {
@@ -646,7 +652,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (msg.type === "translate-batch") {
         const cfg = await getConfig();
         if (!cfg.apiKey || !cfg.endpoint || !cfg.model) {
-          sendResponse({ ok: false, error: "请先扩展配置里填 API 地址 / Key / 模型" });
+          sendResponse({ ok: false, fatal: true, error: "请先扩展配置里填 API 地址 / Key / 模型" });
           return;
         }
         const texts = msg.texts;
@@ -665,13 +671,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // Cache next — a fully cached batch costs zero requests.
         const needLookup = texts.map((t, i) => (localHits[i] !== null ? null : t));
         const cached = useCache
-          ? await cacheLookup(cfg, needLookup)
+          ? await cacheLookup(cfg, needLookup, uiHints)
           : { results: new Array(texts.length).fill(null), hits: new Array(texts.length).fill(false) };
         const results = cached.results.slice();
         for (let i = 0; i < texts.length; i++) {
           if (localHits[i] !== null) results[i] = localHits[i];
         }
-        const cacheHits = cached.hits.filter(Boolean).length;
+        let cacheHits = cached.hits.filter(Boolean).length;
 
         // Non-cached split: UI chrome -> on-device engine; prose -> model.
         const deviceIdx = [], modelIdx = [];
@@ -684,7 +690,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         let deviceHits = 0;
         if (deviceIdx.length) {
           const devTexts = deviceIdx.map((i) => texts[i]);
-          const devResults = await translateWithDevice(devTexts, cfg);
+          const devResults = await translateWithDevice(devTexts, cfg).catch(() => null);
           if (devResults) {
             const pairs = [];
             deviceIdx.forEach((origIdx, j) => {
@@ -693,23 +699,33 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                 results[origIdx] = t;
                 deviceHits++;
                 if (t !== devTexts[j]) pairs.push({ text: devTexts[j], translation: t });
-              } else {
-                modelIdx.push(origIdx); // device missed this one -> model fallback
               }
             });
             if (useCache) {
-              try { await cacheStore(cfg, pairs); } catch (e) { /* ignore */ }
+              try { await cacheStore(cfg, pairs, true); } catch (e) { /* ignore */ }
             }
-          } else {
-            // Engine not ready (no model downloaded) -> everything to the model.
-            deviceIdx.forEach((i) => modelIdx.push(i));
           }
+          const fallback = deviceIdx.filter(i => !results[i]);
+          const saved = useCache && fallback.length
+            ? await cacheLookup(cfg, fallback.map(i => texts[i]), []) : null;
+          fallback.forEach((i, j) => {
+            if (saved?.hits[j]) { results[i] = saved.results[j]; cacheHits++; }
+            else modelIdx.push(i);
+          });
         }
 
+        const failure = {};
         if (modelIdx.length) {
           modelIdx.sort((a, b) => a - b);
           const missTexts = modelIdx.map((i) => texts[i]);
-          const fresh = await translateBatch(missTexts, cfg);
+          let fresh;
+          try {
+            fresh = await translateBatch(missTexts, cfg, failure);
+          } catch (e) {
+            // A remote failure must not discard valid local/device results.
+            failure.error = e;
+            fresh = missTexts.map(() => null);
+          }
           const pairs = [];
           modelIdx.forEach((origIdx, j) => {
             const t = fresh[j];
@@ -720,7 +736,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             try { await cacheStore(cfg, pairs); } catch (e) { /* ignore */ }
           }
         }
-        sendResponse({ ok: true, results, cacheHits, deviceHits });
+        const err = failure.error;
+        sendResponse({ ok: !err && results.every(t => typeof t === 'string' && t.trim()),
+          results, cacheHits, deviceHits, status: err?.status, fatal: !!err?.fatal,
+          rateLimited: !!err?.rateLimited, error: err?.rateLimited ? err.message : undefined });
         return;
       }
 
@@ -824,7 +843,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       sendResponse({
         ok: false,
         error: String(e && e.message ? e.message : e),
-        rateLimited: !!(e && e.rateLimited)
+        rateLimited: !!(e && e.rateLimited), fatal: !!e?.fatal, status: e?.status
       });
     }
   })();

@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format is based on 
 
 ---
 
+## [1.5.10] - 2026-12-18
+
+- Organize preferences, model setup and advanced options into tabs with dark mode and a persistent save button. 设置页分组，适配深色模式，保存按钮常驻。
+
+- Separate floating controls, compact the language swap button, and default new configurations to `gpt-6.3-astra` without replacing saved choices. 浮球间距 10px，互换按钮 30px，保留已保存模型。
+
+- Keep good translations on failed fallback, retry transient batch errors once, and discard late selection replies. 保留补译失败前的有效结果，短暂故障整批重试一次，划词只展示当前结果。
+- Restore detached text before reuse, refresh the floating button, handle Japanese UI and repeated polishing. 修复节点复用、浮球状态、日文设备翻译及连续润色错配。
+
+- Preserve source text in bilingual mode, keep inline spacing, and skip stale DOM writes. 双语模式保留原文，修复行内空格及动态页面回写。
+- Invalidate stale reply and polish results on edit or language changes. 编辑内容或切换语言后清除过期结果，保留草稿。
+- Handle Unicode letters and separate device/model caches. 放宽多语种文字采集，隔离设备语言和模型缓存。
+- Avoid duplicate starts, report failures and keep timeouts through body reads. 防止重复启动、请求失败扩散和错误成功提示，超时覆盖正文。
+
 ## [1.5.9] - 2026-12-18
 
 ### Added / 新增

@@ -1,6 +1,12 @@
 /* Local Translator - injected styles. Prefixed to avoid clashing with sites. */
 
 /* ---- floating side button ---- */
+.lt-fab, .lt-reply-fab {
+  box-sizing: border-box !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+}
 .lt-fab {
   position: fixed !important;
   right: 0 !important;
@@ -40,7 +46,7 @@
 .lt-reply-fab {
   position: fixed !important;
   right: 0 !important;
-  top: calc(50% + 30px) !important;
+  top: calc(50% + 52px) !important; /* 42px button + 10px gap */
   transform: translateY(-50%) !important;
   z-index: 2147483646 !important;
   width: 42px !important;
@@ -177,16 +183,20 @@
   box-sizing: border-box !important;
 }
 .lt-reply-langs select:focus { border-color: #3176c9 !important; }
-button.lt-reply-swap {
-  flex: 0 0 auto !important;
+.lt-reply-panel button.lt-reply-swap {
+  flex: 0 0 30px !important;
+  box-sizing: border-box !important;
+  min-width: 0 !important;
   width: 30px !important;
-  padding: 6px 0 !important;
+  height: 30px !important;
+  padding: 0 !important;
+  line-height: 1 !important;
   font-size: 15px !important;
   color: #3176c9 !important;
   background: #eaf2fc !important;
   border: 1px solid #d3e3f6 !important;
 }
-button.lt-reply-swap:hover { background: #dcebfb !important; }
+.lt-reply-panel button.lt-reply-swap:hover { background: #dcebfb !important; }
 .lt-reply-input {
   width: 100% !important;
   min-height: 84px !important;
@@ -306,8 +316,8 @@ button.lt-reply-swap:hover { background: #dcebfb !important; }
   .lt-reply-input:focus { background: #191c21 !important; border-color: #4e8ada !important; }
   .lt-reply-langs select { background: #191c21 !important; color: #eee !important; border-color: #3a414c !important; }
   .lt-reply-langs select:focus { border-color: #4e8ada !important; }
-  button.lt-reply-swap { color: #9dc4f5 !important; background: #26384e !important; border-color: #38516e !important; }
-  button.lt-reply-swap:hover { background: #304760 !important; }
+  .lt-reply-panel button.lt-reply-swap { color: #9dc4f5 !important; background: #26384e !important; border-color: #38516e !important; }
+  .lt-reply-panel button.lt-reply-swap:hover { background: #304760 !important; }
   .lt-reply-result { color: #e6ebf2 !important; }
   .lt-reply-result:not(:empty) { background: #1b2838 !important; border-color: #2d4259 !important; }
   .lt-reply-result-label { color: #94a5bb !important; }
