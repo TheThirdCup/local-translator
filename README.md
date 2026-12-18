@@ -4,7 +4,7 @@
 
 > 一个纯本地、隐私优先的 Edge / Chrome 网页翻译扩展 —— API Key 只存本机，绝不外传。
 
-`v1.5.8` · MIT License · Manifest V3 · Edge / Chrome
+`v1.5.9` · MIT License · Manifest V3 · Edge / Chrome
 
 [English](#english) · [中文](#中文) · [Changelog](CHANGELOG.md) / [更新日志](CHANGELOG.md)
 
@@ -28,7 +28,7 @@ A local-only browser extension that translates webpages through **any OpenAI-com
 - **Configurable concurrency**: 1–8 batches (default 3). Faster with more, but more likely to hit rate limits; 3–5 recommended. Stops immediately on 429 or when you tap the stop button.
 - **Translation cache** (on by default): identical text is translated once and cached locally. Isolated by endpoint + model + target language + system prompt, so changing any config starts a fresh cache. 2000-entry LRU; can be disabled or cleared in settings. Toast shows how many items came from cache.
 - **Dual engine** (on by default, toggleable): short UI text (nav, buttons, footers) uses the browser's built-in on-device Translator API — free, offline, no rate limit, no API cost; body text uses your LLM for quality. Automatic fallback to the LLM when the on-device model isn't available. Language-pack status is queried **per language pair** via `availability()`, but the browser downloads one multilingual model **per target language** — so once `xx→zh` is downloaded, other sources into the same target usually work without re-downloading. Status reads *Ready (model downloaded)* / *Language pack needed* / *Pair unsupported (short text uses LLM)* and re-checks when you change the language dropdown. Toggle off to use the LLM for everything.
-- **Reply helper ball** (optional toggle, off by default): a second blue ball appears below the translate ball. Click it to open a small panel, type Chinese, hit Translate, and get an English version with a one-click Copy button. Handy for writing English replies on GitHub, Discord, etc. Source is always Chinese and target always English, independent of the page target language. Falls back to `execCommand` if the Clipboard API is unavailable.
+- **Reply helper ball** (optional toggle, off by default): a second blue ball appears below the translate ball. Click it to open a small panel, type text, hit Translate, and get a one-click Copy button. Handy for writing replies on GitHub, Discord, etc. Source and target languages are selectable (11 options, default Chinese → English) and can be swapped with one tap; they can never be the same. The pair is configurable both in the settings popup and inside the panel, and is independent of the page translation language. **AI polish**: the Copy row also has an "AI polish" button that rewrites the original and the translation together as a matched pair, so both improve while staying in one-to-one correspondence. The polished original is shown above the polished translation so you can see exactly what changed; Copy then copies the polished translation. Falls back to `execCommand` if the Clipboard API is unavailable. Closing the panel resets it to a fresh state.
 - **Model discovery**: "Discover all available models" calls `/v1/models` on your endpoint, then probes each model with a tiny request. Only **verified working** models appear in the searchable dropdown; manual entry still works.
 - **Language dropdowns** for target language and on-device source language — no more typos.
 - **Attribute translation**: `placeholder`, `aria-label`, `alt`, `title` and the `value` of submit / button / reset inputs are translated too (search boxes, buttons, image tooltips). Text field values stay untouched since they are user data. Identifiers like `v1.5.0`, `2h` or `RTX 4090` are left alone. In bilingual mode attributes show the translation only, since an attribute value can't hold the inline span.
@@ -77,7 +77,7 @@ A local-only browser extension that translates webpages through **any OpenAI-com
 | `Alt` + `T` | Same as clicking the button |
 | Right-click selected text → translate selection | Translate the selected words |
 | Select text → click the floating "Translate" button | Translate the selection |
-| Click the blue ball below the translate ball | Open the reply helper: type Chinese → Translate → Copy the English |
+| Click the blue ball below the translate ball | Open the reply helper: pick source/target languages → type text → Translate → Copy |
 | Extension icon → Test connection | Verify the endpoint / key / model |
 | Extension icon → Discover all available models | Probe the endpoint and build a searchable model dropdown |
 
@@ -155,7 +155,7 @@ MIT — see [LICENSE](LICENSE).
 - **语言下拉选择**（v1.5.0）：**目标语言**和**本地翻译源语言**都改成下拉列表（含常用语言及对应代码），避免手填出错；源语言用于双引擎的本地端，目标语言用于大模型提示词
 - **属性翻译**（v1.5.4）：`placeholder`、`aria-label`、`alt`、`title`，以及 submit / button / reset 类型 input 的 `value` 也会翻译（搜索框、按钮、图片提示等）；文本输入框的 `value` 是用户数据，保持不变。`v1.5.0`、`2h`、`RTX 4090` 这类标识符保持原样。双语模式下属性只显示译文，因为属性值里放不下行内 span
 - **免翻选择器**（v1.5.6，可选开关）：自己列出不想翻译的 CSS 选择器，如 `.stat-card`、`.price`、`code`。命中的元素及其文字完全不翻译，文本和已翻译的属性都跳过——适合仪表板、价格、专业术语。默认关闭；勾选开关才出现输入框，取消勾选立即隐藏并停用规则
-- **回复助手悬浮球**（v1.5.7，可选开关，默认关）：开启后，右侧翻译球下方多出一个蓝色球。点它弹出小窗，输入中文点翻译得到英文，下方有复制按钮，方便贴到 GitHub、Discord 等地方写英文回复。源语言固定中文、目标固定英文，不受页面翻译目标语言影响；剪贴板 API 不可用时自动回退
+- **回复助手悬浮球**（v1.5.7，可选开关，默认关）：开启后，右侧翻译球下方多出一个蓝色球。点它弹出小窗，输入文字点翻译得到译文，下方有复制按钮，方便贴到 GitHub、Discord 等地方写回复。源语言和目标语言可自选（11 种，默认中文 → 英文），一键互换，且两者永远不能相同；语言可在设置面板和弹窗里随时切换，与页面翻译目标语言互不干扰。**AI 润色**：复制按钮旁有「AI 润色」，会把原文和译文作为一对一起润色，保持一一对应、风格统一；润色后的原文显示在译文上方，方便看出改了什么，复制按钮复制润色后的译文。关闭弹窗会清空内容，下次打开是初始状态；剪贴板 API 不可用时自动回退
 - 说明：逐节点模式下单句上下文比整段略碎，个别指代/语序翻译可能不如整段自然，但换来的是排版稳定；这是有意取舍
 - 说明：模型探测会向接口发送每个模型一次极短请求（约 1 个词），用量极小；结果缓存在本机，模型变动后重新探测即可
 
@@ -186,7 +186,7 @@ MIT — see [LICENSE](LICENSE).
    - **纯译文模式**（勾选框）：勾选 = 只显示译文、不留原文；不勾选 = 双语对照
    - **持续翻译模式**（勾选框，默认关）：勾选后，本页面跳转或刷新时自动翻译新内容
    - **免翻选择器**（勾选框，默认关）：勾选后出现输入框，每行填一个 CSS 选择器（如 `.stat-card`、`.price`、`code`），命中的元素及其文字一律不翻；取消勾选即隐藏并停用
-   - **回复助手悬浮球**（勾选框，默认关）：勾选后翻译球下方多出一个蓝色球，点它输入中文点翻译得到英文，可一键复制，方便写英文回复
+   - **回复助手悬浮球**（勾选框，默认关）：勾选后出现语言对（源/目标下拉 + 互换按钮，默认中文 → 英文，两者不能相同），翻译球下方多出一个蓝色球，点它输入文字点翻译得到译文，可一键复制，方便写外语回复
 3. 点 **测试连接**，显示"连接成功"就对了
 4. 点 **保存设置**
 
@@ -202,7 +202,7 @@ MIT — see [LICENSE](LICENSE).
 | `Alt` + `T` | 同上（快捷键，可不用） |
 | 右键选中文字 → 翻译选中内容 | 翻译选中的词句 |
 | 划词后点浮出的「翻译」按钮 | 翻译选中内容 |
-| 点翻译球下方的蓝色球 | 打开回复助手：输入中文 → 翻译 → 复制英文 |
+| 点翻译球下方的蓝色球 | 打开回复助手：选源/目标语言 → 输入文字 → 翻译 → 复制 |
 | 点扩展图标 → 测试连接 | 验证 API 地址 / Key / 模型是否可用 |
 | 点扩展图标 → 探测全部可用模型 | 拉取该接口全部模型并逐个实测，生成可搜索的下拉列表 |
 

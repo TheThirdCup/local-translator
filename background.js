@@ -45,9 +45,17 @@ function getConfig() {
   });
 }
 
-function buildPrompt(config) {
-  const base = config.systemPrompt || DEFAULT_PROMPT;
-  return base.replaceAll("{targetLang}", config.targetLang);
+function buildPrompt(config, sourceLang) {
+  let base = config.systemPrompt || DEFAULT_PROMPT;
+  base = base.replaceAll("{targetLang}", config.targetLang);
+  // Page translation auto-detects the source. The reply helper knows it, so
+  // swap the "detect" clause for an explicit source -> target instruction.
+  // Custom prompts without that clause still work (model auto-detects there).
+  if (sourceLang) {
+    base = base.replace(/Detect the source language and translate into/i,
+      `Translate from ${sourceLang} into`);
+  }
+  return base;
 }
 
 // ---- numbered batch protocol -------------------------------------------
@@ -226,15 +234,44 @@ async function translateBatch(texts, config) {
   return decoded;
 }
 
-async function translateSingle(text, config) {
+async function translateSingle(text, config, sourceLang) {
   const out = await callAPI(
     [
-      { role: "system", content: buildPrompt(config) },
+      { role: "system", content: buildPrompt(config, sourceLang) },
       { role: "user", content: text }
     ],
     config
   );
   return normalizeNewlines(out.trim());
+}
+
+// Reply helper "AI polish": polish the original text and its translation as a
+// matched pair, so both improve together and stay in one-to-one correspondence.
+// One numbered request keeps their style consistent and costs one call. Each
+// item stays in its own language; meaning, emoji, numbers, mentions, technical
+// terms, markdown and line breaks are preserved.
+async function polishReply(sourceText, translatedText, sourceLang, targetLang, config) {
+  const system =
+    `You are a writing assistant. Two texts are given: item 1 is in ${sourceLang}, ` +
+    `item 2 is its translation in ${targetLang}. Polish BOTH so each reads ` +
+    `natural, clear and polite, like a message a native speaker would write ` +
+    `as a reply. Keep the two texts equivalent in meaning and tone, and keep ` +
+    `each in its own language. Preserve emoji, icons, numbers, mentions, ` +
+    `technical terms, markdown and line breaks. Do not add new facts, do not ` +
+    `change languages, do not add greetings or signatures that were not there. ` +
+    `Reply with two numbered lines "1|polished ${sourceLang}" and ` +
+    `"2|polished ${targetLang}", using " ⏎ " for any internal line break. ` +
+    `Output ONLY those two lines, no explanation, no quotes.`;
+  const out = await callAPI(
+    [
+      { role: "system", content: system },
+      { role: "user", content: encodeBatch([sourceText, translatedText]) }
+    ],
+    config
+  );
+  const decoded = decodeBatch(out, 2);
+  const clean = (s) => (s == null || String(s).trim() === "" ? null : normalizeNewlines(s));
+  return { source: clean(decoded[0]), target: clean(decoded[1]) };
 }
 
 // ---- context menu -------------------------------------------------------
@@ -740,19 +777,47 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return;
       }
 
-      // Reply helper ball: source is Chinese, target is ALWAYS English,
-      // independent of the page translation target language. Reuse the same
-      // model pipeline by overriding targetLang on a copy, so the shared
-      // prompt / config / cache are untouched.
-      if (msg.type === "translate-to-en") {
+      // Reply helper ball: translate between a user-chosen source and target
+      // language, independent of the page translation settings. Defaults to
+      // Chinese -> English. Reuse the model pipeline on a config copy so the
+      // shared prompt / config / cache are untouched.
+      if (msg.type === "translate-reply" || msg.type === "translate-to-en") {
         const cfg = await getConfig();
         if (!cfg.apiKey || !cfg.endpoint || !cfg.model) {
           sendResponse({ ok: false, error: "请先扩展配置里填 API 地址 / Key / 模型" });
           return;
         }
-        const enCfg = Object.assign({}, cfg, { targetLang: "English" });
-        const result = await translateSingle(msg.text, enCfg);
+        const sourceLang = msg.sourceLang || "简体中文";
+        const targetLang = msg.targetLang || "English";
+        // Guard against identical source/target: nothing to translate.
+        if (sourceLang === targetLang) {
+          sendResponse({ ok: false, error: "源语言和目标语言不能相同" });
+          return;
+        }
+        const replyCfg = Object.assign({}, cfg, { targetLang });
+        const result = await translateSingle(msg.text, replyCfg, sourceLang);
         sendResponse({ ok: true, result });
+        return;
+      }
+
+      // Polish the original + translation as a matched pair. The panel passes
+      // back both texts it is showing, so what the user sees is what gets polished.
+      if (msg.type === "polish-reply") {
+        const cfg = await getConfig();
+        if (!cfg.apiKey || !cfg.endpoint || !cfg.model) {
+          sendResponse({ ok: false, error: "请先扩展配置里填 API 地址 / Key / 模型" });
+          return;
+        }
+        const sourceLang = msg.sourceLang || "简体中文";
+        const targetLang = msg.targetLang || "English";
+        if (sourceLang === targetLang) {
+          sendResponse({ ok: false, error: "源语言和目标语言不能相同" });
+          return;
+        }
+        const polished = await polishReply(
+          msg.sourceText || "", msg.text || "", sourceLang, targetLang, cfg
+        );
+        sendResponse({ ok: true, source: polished.source, result: polished.target });
         return;
       }
     } catch (e) {

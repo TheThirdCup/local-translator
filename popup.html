@@ -106,6 +106,9 @@
     .combo .empty { padding: 8px 9px; font-size: 11px; color: #999; }
     .catalog-note { font-size: 10px; color: #888; margin-top: 4px; }
     select { appearance: auto; }
+    .reply-lang-row { display: flex; align-items: center; gap: 6px; }
+    .reply-lang-row select { flex: 1 1 0; min-width: 0; font-size: 11px; padding: 5px 6px; }
+    .reply-swap { flex: 0 0 auto; width: 30px; padding: 5px 0; font-size: 14px; cursor: pointer; color: #2660a8; background: #eaf2fc; border: 1px solid #cfe0f5; border-radius: 6px; }
   </style>
 </head>
 <body>
@@ -204,9 +207,17 @@
 
     <label class="checkline" style="margin-top:12px">
       <input id="replyBallEnabled" type="checkbox" />
-      <span data-i18n="replyBall">回复助手悬浮球（中译英，方便写英文回复）</span>
+      <span data-i18n="replyBall">回复助手悬浮球（方便写外语回复）</span>
     </label>
-    <div class="hint" data-i18n="replyBallHint">开启后，网页右侧翻译球下方多出一个蓝色球；点它输入中文即可翻成英文并一键复制</div>
+    <div class="hint" data-i18n="replyBallHint">开启后，网页右侧翻译球下方多出一个蓝色球；点它输入文字即可翻译并一键复制</div>
+    <div id="replyPanel" style="margin-top:6px">
+      <div class="reply-lang-row">
+        <select id="replySourceLang" aria-label="Source language"></select>
+        <button type="button" id="replySwap" class="reply-swap" data-i18n-title="replySwap" title="Swap">⇄</button>
+        <select id="replyTargetLang" aria-label="Target language"></select>
+      </div>
+      <div class="hint" data-i18n="replyLangHint">源语言与目标语言不能相同；也可在悬浮球弹窗里随时切换</div>
+    </div>
 
     <div class="actions">
       <button id="save" data-i18n="save">保存设置</button>

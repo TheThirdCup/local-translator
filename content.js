@@ -12,6 +12,25 @@ const BATCH_SIZE = 24;        // node-level units are smaller, so batch a few mo
 const MIN_LEN = 2;            // per-node: allow short words like "Edit"
 const MAX_LEN = 1200;
 
+// Languages offered by the reply helper. Values are the readable names used
+// in the prompt (same set as the popup's target-language list); on-page labels
+// follow the current UI language. Defaults to Chinese -> English.
+const REPLY_LANGS = [
+  { v: "简体中文", zh: "简体中文", en: "Chinese" },
+  { v: "繁體中文", zh: "繁體中文", en: "Traditional Chinese" },
+  { v: "English", zh: "英语", en: "English" },
+  { v: "Japanese", zh: "日语", en: "Japanese" },
+  { v: "Korean", zh: "韩语", en: "Korean" },
+  { v: "French", zh: "法语", en: "French" },
+  { v: "German", zh: "德语", en: "German" },
+  { v: "Spanish", zh: "西班牙语", en: "Spanish" },
+  { v: "Portuguese", zh: "葡萄牙语", en: "Portuguese" },
+  { v: "Russian", zh: "俄语", en: "Russian" },
+  { v: "Italian", zh: "意大利语", en: "Italian" }
+];
+let replySourceLang = "简体中文";
+let replyTargetLang = "English";
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // --- on-page UI strings (follow the popup's language switch) -------------
@@ -32,12 +51,18 @@ const PAGE_I18N = {
     failed: (done, bad, note) => `完成 ${done} 处，${bad} 处失败${note}`,
     done: (n, note) => `翻译完成：${n} 处${note}`,
     stopped: "已停止，保留已翻译部分", restored: "已还原原文",
-    replyFabTitle: "中译英回复助手",
-    replyTitle: "中译英 · 回复助手",
-    replyPlaceholder: "输入中文，点翻译得到英文回复…",
+    replyFabTitle: "回复翻译助手",
+    replyIcon: "文",
+    replyTitle: "回复翻译助手",
+    replyResultLabel: "译文",
+    replyPlaceholder: "输入文字，点翻译得到译文…",
     replyTranslate: "翻译", replyTranslating: "翻译中…",
     replyCopy: "复制", replyCopied: "已复制", replyCopyFail: "复制失败，请手动选中",
-    replyEmpty: "请先输入中文", replyNeedConfig: "请先在扩展里填好 API 地址 / Key / 模型"
+    replyPolish: "AI 润色", replyPolishing: "润色中…", replyPolished: "已润色",
+    replyPolishFail: "润色失败", replyPolishedSource: "润色后原文",
+    replyEmpty: "请先输入文字",
+    replyNeedConfig: "请先在扩展里填好 API 地址 / Key / 模型",
+    replySwap: "互换源语言和目标语言"
   },
   en: {
     fabIdle: "T", fabTranslated: "↩",
@@ -53,12 +78,18 @@ const PAGE_I18N = {
     failed: (done, bad, note) => `${done} done, ${bad} failed${note}`,
     done: (n, note) => `Translated ${n} blocks${note}`,
     stopped: "Stopped, translated parts kept", restored: "Original restored",
-    replyFabTitle: "Chinese to English reply helper",
-    replyTitle: "Chinese to English · Reply helper",
-    replyPlaceholder: "Type Chinese, hit Translate to get an English reply…",
+    replyFabTitle: "Reply translator",
+    replyIcon: "A",
+    replyTitle: "Reply translator",
+    replyResultLabel: "Translation",
+    replyPlaceholder: "Type text, hit Translate to get a translation…",
     replyTranslate: "Translate", replyTranslating: "Translating…",
     replyCopy: "Copy", replyCopied: "Copied", replyCopyFail: "Copy failed, please select manually",
-    replyEmpty: "Type some Chinese first", replyNeedConfig: "Please set API endpoint / Key / model in the extension first"
+    replyPolish: "AI polish", replyPolishing: "Polishing…", replyPolished: "Polished",
+    replyPolishFail: "Polish failed", replyPolishedSource: "Polished original",
+    replyEmpty: "Type some text first",
+    replyNeedConfig: "Please set API endpoint / Key / model in the extension first",
+    replySwap: "Swap source and target languages"
   }
 };
 let pageLang = "zh";
@@ -651,18 +682,133 @@ else document.addEventListener("DOMContentLoaded", createFab, { once: true });
 // with a copy button for pasting into GitHub / Discord / anywhere.
 let replyFab = null;
 let replyPanel = null;
+let replyToken = 0; // invalidates in-flight translations when the panel is reset
+let replyLastSource = ""; // the exact input that produced the current translation
+
+function langOptionsHtml(selected) {
+  return REPLY_LANGS.map((l) => {
+    const label = l[pageLang] || l.en;
+    return `<option value="${l.v}"${l.v === selected ? " selected" : ""}>${label}</option>`;
+  }).join("");
+}
+
+// Rebuild both language selects in the current UI language, keeping values.
+function refreshReplyLangSelects() {
+  if (!replyPanel) return;
+  const src = replyPanel.querySelector(".lt-reply-src");
+  const dst = replyPanel.querySelector(".lt-reply-dst");
+  const swap = replyPanel.querySelector(".lt-reply-swap");
+  if (src) src.innerHTML = langOptionsHtml(replySourceLang);
+  if (dst) dst.innerHTML = langOptionsHtml(replyTargetLang);
+  if (swap) swap.title = pageT.replySwap;
+}
 
 function refreshReplyUiLang() {
-  if (replyFab) replyFab.title = pageT.replyFabTitle;
+  if (replyFab) {
+    replyFab.title = pageT.replyFabTitle;
+    replyFab.textContent = pageT.replyIcon;
+  }
   if (!replyPanel) return;
+  const icon = replyPanel.querySelector(".lt-reply-icon");
+  if (icon) icon.textContent = pageT.replyIcon;
   const title = replyPanel.querySelector(".lt-reply-title");
+  const resultLabel = replyPanel.querySelector(".lt-reply-result-label");
+  const polishedSourceLabel = replyPanel.querySelector(".lt-reply-polished-source-label");
   const input = replyPanel.querySelector(".lt-reply-input");
   const translateBtn = replyPanel.querySelector(".lt-reply-translate");
   const copyBtn = replyPanel.querySelector(".lt-reply-copy");
+  const polishBtn = replyPanel.querySelector(".lt-reply-polish");
   if (title) title.textContent = pageT.replyTitle;
+  if (resultLabel) resultLabel.textContent = pageT.replyResultLabel;
+  if (polishedSourceLabel) polishedSourceLabel.textContent = pageT.replyPolishedSource;
   if (input) input.placeholder = pageT.replyPlaceholder;
   if (translateBtn && !translateBtn.disabled) translateBtn.textContent = pageT.replyTranslate;
   if (copyBtn) copyBtn.textContent = pageT.replyCopy;
+  if (polishBtn && !polishBtn.disabled) polishBtn.textContent = pageT.replyPolish;
+  refreshReplyLangSelects();
+}
+
+// Persist the chosen pair so both the popup and the on-page panel stay in sync.
+function saveReplyLangs() {
+  try {
+    chrome.storage.local.set({ replySourceLang: replySourceLang, replyTargetLang: replyTargetLang });
+  } catch (e) { /* storage unavailable: keep in-memory only */ }
+}
+
+// Keep source and target distinct. When a pick would make them equal, swap the
+// other side to the previous value so the two always differ.
+function onReplyLangPick(which, value) {
+  if (which === "src") {
+    if (value === replyTargetLang) {
+      replyTargetLang = replySourceLang;
+      const dst = replyPanel && replyPanel.querySelector(".lt-reply-dst");
+      if (dst) dst.value = replyTargetLang;
+    }
+    replySourceLang = value;
+  } else {
+    if (value === replySourceLang) {
+      replySourceLang = replyTargetLang;
+      const src = replyPanel && replyPanel.querySelector(".lt-reply-src");
+      if (src) src.value = replySourceLang;
+    }
+    replyTargetLang = value;
+  }
+  saveReplyLangs();
+}
+
+function swapReplyLangs() {
+  const t = replySourceLang;
+  replySourceLang = replyTargetLang;
+  replyTargetLang = t;
+  const src = replyPanel && replyPanel.querySelector(".lt-reply-src");
+  const dst = replyPanel && replyPanel.querySelector(".lt-reply-dst");
+  if (src) src.value = replySourceLang;
+  if (dst) dst.value = replyTargetLang;
+  saveReplyLangs();
+}
+
+// Load a pair coming from the popup (storage change) into the live selects.
+function applyReplyLangs(src, dst) {
+  const s = src && REPLY_LANGS.some((l) => l.v === src) ? src : "简体中文";
+  const d = dst && REPLY_LANGS.some((l) => l.v === dst) ? dst : "English";
+  if (s === d) return; // ignore an invalid/identical pair from storage
+  if (s === replySourceLang && d === replyTargetLang) return; // no real change
+  replySourceLang = s;
+  replyTargetLang = d;
+  refreshReplyLangSelects();
+}
+
+// Wipe the panel back to a fresh state: empty input, no result, no copy row.
+// Bumping the token cancels any translation still in flight so a late reply
+// can't repopulate the panel the user just cleared.
+function resetReplyPanel() {
+  replyToken++;
+  if (!replyPanel) return;
+  const input = replyPanel.querySelector(".lt-reply-input");
+  const result = replyPanel.querySelector(".lt-reply-result");
+  const resultWrap = replyPanel.querySelector(".lt-reply-result-wrap");
+  const polishedSource = replyPanel.querySelector(".lt-reply-polished-source");
+  const polishedSourceWrap = replyPanel.querySelector(".lt-reply-polished-source-wrap");
+  const copyRow = replyPanel.querySelector(".lt-reply-result-actions");
+  const copyBtn = replyPanel.querySelector(".lt-reply-copy");
+  const polishBtn = replyPanel.querySelector(".lt-reply-polish");
+  const translateBtn = replyPanel.querySelector(".lt-reply-translate");
+  replyLastSource = "";
+  if (input) input.value = "";
+  if (result) result.textContent = "";
+  if (resultWrap) resultWrap.classList.remove("lt-has-result");
+  if (polishedSource) polishedSource.textContent = "";
+  if (polishedSourceWrap) polishedSourceWrap.classList.add("lt-hide");
+  if (copyRow) copyRow.classList.add("lt-hide");
+  if (copyBtn) copyBtn.textContent = pageT.replyCopy;
+  if (polishBtn) {
+    polishBtn.disabled = false;
+    polishBtn.textContent = pageT.replyPolish;
+  }
+  if (translateBtn) {
+    translateBtn.disabled = false;
+    translateBtn.textContent = pageT.replyTranslate;
+  }
 }
 
 function createReplyUi() {
@@ -672,11 +818,26 @@ function createReplyUi() {
   replyFab.className = "lt-reply-fab";
   replyFab.setAttribute("data-lt-skip", "1");
   replyFab.title = pageT.replyFabTitle;
-  replyFab.textContent = "文";
+  replyFab.textContent = pageT.replyIcon;
   replyFab.addEventListener("click", (e) => {
     e.stopPropagation();
     if (!replyPanel) return;
-    replyPanel.classList.toggle("lt-on");
+    const opening = !replyPanel.classList.contains("lt-on");
+    replyPanel.classList.toggle("lt-on", opening);
+    if (opening) {
+      // Re-read the persisted UI language before drawing. The storage
+      // onChanged event can be missed (panel built before the switch,
+      // background tab, or no page reload), leaving pageT stale. Reading here
+      // makes opening the panel authoritative for language. applyPageLang()
+      // already redraws every static label, so reset last to clear content.
+      (async () => {
+        try {
+          const r = await new Promise((res) => chrome.storage.local.get({ uiLang: "zh" }, res));
+          applyPageLang(r.uiLang);
+        } catch (e) { /* keep whatever language we have */ }
+        resetReplyPanel();
+      })();
+    }
   });
   (document.body || document.documentElement).appendChild(replyFab);
 
@@ -685,16 +846,36 @@ function createReplyUi() {
   replyPanel.setAttribute("data-lt-skip", "1");
   replyPanel.innerHTML =
     '<div class="lt-reply-head">' +
-      '<span class="lt-reply-title"></span>' +
-      '<span class="lt-reply-close" title="×">×</span>' +
-    '</div>' +
-    '<textarea class="lt-reply-input" data-lt-skip></textarea>' +
-    '<div class="lt-reply-actions">' +
-      '<button type="button" class="lt-reply-translate" data-lt-skip></button>' +
-    '</div>' +
-    '<div class="lt-reply-result" data-lt-skip></div>' +
-    '<div class="lt-reply-actions lt-reply-result-actions lt-hide">' +
-      '<button type="button" class="lt-reply-copy" data-lt-skip></button>' +
+        '<div class="lt-reply-brand">' +
+          '<span class="lt-reply-icon"></span>' +
+          '<div class="lt-reply-titles">' +
+            '<span class="lt-reply-title"></span>' +
+          '</div>' +
+        '</div>' +
+        '<span class="lt-reply-close" title="×">×</span>' +
+      '</div>' +
+      '<div class="lt-reply-body">' +
+        '<div class="lt-reply-langs">' +
+          '<select class="lt-reply-src" data-lt-skip></select>' +
+          '<button type="button" class="lt-reply-swap" data-lt-skip>⇄</button>' +
+          '<select class="lt-reply-dst" data-lt-skip></select>' +
+        '</div>' +
+        '<textarea class="lt-reply-input" data-lt-skip></textarea>' +
+      '<div class="lt-reply-actions">' +
+        '<button type="button" class="lt-reply-translate" data-lt-skip></button>' +
+      '</div>' +
+      '<div class="lt-reply-result-wrap">' +
+        '<div class="lt-reply-polished-source-wrap lt-hide">' +
+          '<div class="lt-reply-polished-source-label"></div>' +
+          '<div class="lt-reply-polished-source" data-lt-skip></div>' +
+        '</div>' +
+        '<div class="lt-reply-result-label"></div>' +
+        '<div class="lt-reply-result" data-lt-skip></div>' +
+      '</div>' +
+      '<div class="lt-reply-actions lt-reply-result-actions lt-hide">' +
+        '<button type="button" class="lt-reply-polish" data-lt-skip></button>' +
+        '<button type="button" class="lt-reply-copy" data-lt-skip></button>' +
+      '</div>' +
     '</div>';
   (document.body || document.documentElement).appendChild(replyPanel);
   refreshReplyUiLang();
@@ -702,35 +883,62 @@ function createReplyUi() {
   replyPanel.querySelector(".lt-reply-close").addEventListener("click", (e) => {
     e.stopPropagation();
     replyPanel.classList.remove("lt-on");
+    resetReplyPanel();
   });
 
   const translateBtn = replyPanel.querySelector(".lt-reply-translate");
   const input = replyPanel.querySelector(".lt-reply-input");
   const result = replyPanel.querySelector(".lt-reply-result");
+  const resultWrap = replyPanel.querySelector(".lt-reply-result-wrap");
+  const polishedSource = replyPanel.querySelector(".lt-reply-polished-source");
+  const polishedSourceWrap = replyPanel.querySelector(".lt-reply-polished-source-wrap");
   const copyRow = replyPanel.querySelector(".lt-reply-result-actions");
   const copyBtn = replyPanel.querySelector(".lt-reply-copy");
+  const polishBtn = replyPanel.querySelector(".lt-reply-polish");
+  const srcSel = replyPanel.querySelector(".lt-reply-src");
+  const dstSel = replyPanel.querySelector(".lt-reply-dst");
+  const swapBtn = replyPanel.querySelector(".lt-reply-swap");
+
+  srcSel.addEventListener("change", () => onReplyLangPick("src", srcSel.value));
+  dstSel.addEventListener("change", () => onReplyLangPick("dst", dstSel.value));
+  swapBtn.addEventListener("click", (e) => { e.stopPropagation(); swapReplyLangs(); });
 
   translateBtn.addEventListener("click", async (e) => {
     e.stopPropagation();
     const text = input.value.trim();
     if (!text) { result.textContent = pageT.replyEmpty; return; }
+    const token = ++replyToken;
     translateBtn.disabled = true;
     translateBtn.textContent = pageT.replyTranslating;
     result.textContent = "";
+    resultWrap.classList.remove("lt-has-result");
+    if (polishedSource) polishedSource.textContent = "";
+    if (polishedSourceWrap) polishedSourceWrap.classList.add("lt-hide");
     copyRow.classList.add("lt-hide");
+    polishBtn.disabled = false;
+    polishBtn.textContent = pageT.replyPolish;
     try {
-      const res = await chrome.runtime.sendMessage({ type: "translate-to-en", text });
+      const res = await chrome.runtime.sendMessage({
+        type: "translate-reply", text,
+        sourceLang: replySourceLang, targetLang: replyTargetLang
+      });
+      if (token !== replyToken) return; // panel was closed/reset while waiting
       if (res && res.ok && res.result) {
         result.textContent = res.result;
+        resultWrap.classList.add("lt-has-result");
+        replyLastSource = text;
         copyRow.classList.remove("lt-hide");
       } else {
         result.textContent = pageT.fail + (res && res.error ? res.error : pageT.unknown);
       }
     } catch (err) {
+      if (token !== replyToken) return;
       result.textContent = pageT.fail + String(err);
     } finally {
-      translateBtn.disabled = false;
-      translateBtn.textContent = pageT.replyTranslate;
+      if (token === replyToken) {
+        translateBtn.disabled = false;
+        translateBtn.textContent = pageT.replyTranslate;
+      }
     }
   });
 
@@ -760,6 +968,43 @@ function createReplyUi() {
     setTimeout(() => { copyBtn.textContent = pageT.replyCopy; }, 1600);
   });
 
+  polishBtn.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    const translated = result.textContent || "";
+    const source = replyLastSource || input.value.trim();
+    if (!translated || !source) return;
+    const token = ++replyToken;
+    polishBtn.disabled = true;
+    polishBtn.textContent = pageT.replyPolishing;
+    try {
+      const res = await chrome.runtime.sendMessage({
+        type: "polish-reply", text: translated, sourceText: source,
+        sourceLang: replySourceLang, targetLang: replyTargetLang
+      });
+      if (token !== replyToken) return; // panel was closed/reset while waiting
+      if (res && res.ok && res.result) {
+        result.textContent = res.result;
+        // Show the polished original beside the polished translation so the
+        // user can see exactly what changed on both sides.
+        if (res.source) {
+          polishedSource.textContent = res.source;
+          polishedSourceWrap.classList.remove("lt-hide");
+        }
+        polishBtn.textContent = pageT.replyPolished;
+      } else {
+        polishBtn.textContent = pageT.replyPolishFail;
+      }
+    } catch (err) {
+      if (token !== replyToken) return;
+      polishBtn.textContent = pageT.replyPolishFail;
+    } finally {
+      if (token === replyToken) {
+        polishBtn.disabled = false;
+        setTimeout(() => { polishBtn.textContent = pageT.replyPolish; }, 1600);
+      }
+    }
+  });
+
   // Don't let clicks inside the panel reach page handlers.
   replyPanel.addEventListener("click", (e) => e.stopPropagation());
   replyPanel.addEventListener("mousedown", (e) => e.stopPropagation());
@@ -770,7 +1015,10 @@ function applyReplyBallEnabled(enabled) {
   replyBallWanted = !!enabled;
   if (replyBallWanted) createReplyUi();
   if (replyFab) replyFab.classList.toggle("lt-on", replyBallWanted);
-  if (!replyBallWanted && replyPanel) replyPanel.classList.remove("lt-on");
+  if (!replyBallWanted && replyPanel) {
+    replyPanel.classList.remove("lt-on");
+    resetReplyPanel();
+  }
 }
 
 function initReplyUi() {
@@ -940,10 +1188,14 @@ function applySkipRules(enabled, raw) {
 
 try {
   chrome.storage.local.get(
-    { uiLang: "zh", skipRulesEnabled: false, skipRules: "", replyBallEnabled: false },
+    {
+      uiLang: "zh", skipRulesEnabled: false, skipRules: "",
+      replyBallEnabled: false, replySourceLang: "简体中文", replyTargetLang: "English"
+    },
     (r) => {
       applyPageLang(r.uiLang);
       applySkipRules(!!r.skipRulesEnabled, r.skipRules);
+      applyReplyLangs(r.replySourceLang, r.replyTargetLang);
       applyReplyBallEnabled(!!r.replyBallEnabled);
     }
   );
@@ -957,5 +1209,11 @@ try {
       );
     }
     if (changes.replyBallEnabled) applyReplyBallEnabled(!!changes.replyBallEnabled.newValue);
+    if (changes.replySourceLang || changes.replyTargetLang) {
+      chrome.storage.local.get(
+        { replySourceLang: "简体中文", replyTargetLang: "English" },
+        (r) => applyReplyLangs(r.replySourceLang, r.replyTargetLang)
+      );
+    }
   });
 } catch (e) { /* storage unavailable: stay zh, no custom skips */ }

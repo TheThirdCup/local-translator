@@ -13,6 +13,8 @@ const DEFAULTS = {
   skipRulesEnabled: false,
   skipRules: "",
   replyBallEnabled: false,
+  replySourceLang: "简体中文",
+  replyTargetLang: "English",
   uiLang: "zh"
 };
 
@@ -66,8 +68,10 @@ const I18N = {
     skipRules: "免翻选择器（按 CSS 选择器跳过指定元素）",
     skipRulesHint: "开启后，下面列出的元素及其文字一律不翻译。每行一个选择器，例如 .stat-card、.price、code",
     skipRulesPh: ".stat-card\n.price\ncode",
-    replyBall: "回复助手悬浮球（中译英，方便写英文回复）",
-    replyBallHint: "开启后，网页右侧翻译球下方多出一个蓝色球；点它输入中文即可翻成英文并一键复制",
+    replyBall: "回复助手悬浮球（翻译文字，方便写外语回复）",
+    replyBallHint: "开启后，网页右侧翻译球下方多出一个蓝色球；点它输入文字即可翻译并一键复制。语言可在下方配置。",
+    replyLangHint: "源语言与目标语言不能相同；也可在悬浮球弹窗里随时切换",
+    replySwap: "互换源语言和目标语言",
     deviceSourceLang: "本地翻译源语言",
     deviceStatusLabel: "语言包状态",
     devicePrepare: "下载语言包（首次，几百 MB）",
@@ -134,8 +138,10 @@ const I18N = {
     skipRules: "Never translate selectors (skip elements by CSS selector)",
     skipRulesHint: "When on, elements matching these selectors and their text are never translated. One selector per line, e.g. .stat-card, .price, code",
     skipRulesPh: ".stat-card\n.price\ncode",
-    replyBall: "Reply helper ball (Chinese to English, for writing replies)",
-    replyBallHint: "When on, a blue ball appears below the translate ball. Click it, type Chinese, and get an English translation you can copy with one tap.",
+    replyBall: "Reply helper ball (translate text for writing replies)",
+    replyBallHint: "When on, a blue ball appears below the translate ball. Click it, type text, and get a translation you can copy with one tap. Source and target languages are configurable below.",
+    replyLangHint: "Source and target must differ. You can also switch languages inside the ball's panel.",
+    replySwap: "Swap source and target languages",
     deviceSourceLang: "On-device source language",
     deviceStatusLabel: "Language pack",
     devicePrepare: "Download language pack (first time, a few hundred MB)",
@@ -217,6 +223,7 @@ function t(key, ...args) {
 function applyI18n() {
   document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.getAttribute("data-i18n")); });
   document.querySelectorAll("[data-i18n-ph]").forEach((el) => { el.placeholder = t(el.getAttribute("data-i18n-ph")); });
+  document.querySelectorAll("[data-i18n-title]").forEach((el) => { el.title = t(el.getAttribute("data-i18n-title")); });
   document.querySelectorAll(".lang-switch button").forEach((b) => {
     b.classList.toggle("on", b.getAttribute("data-lang") === uiLang);
   });
@@ -226,6 +233,8 @@ function applyI18n() {
 function buildLanguageSelects() {
   fillSelect($("targetLang"), TARGET_LANGS);
   fillSelect($("deviceSourceLang"), SOURCE_LANGS);
+  fillSelect($("replySourceLang"), TARGET_LANGS);
+  fillSelect($("replyTargetLang"), TARGET_LANGS);
 }
 function fillSelect(sel, list) {
   if (!sel) return;
@@ -325,10 +334,15 @@ function load() {
     $("skipRulesEnabled").checked = !!cfg.skipRulesEnabled;
     $("skipRules").value = cfg.skipRules || "";
     $("replyBallEnabled").checked = !!cfg.replyBallEnabled;
+    setSelectValue($("replySourceLang"), cfg.replySourceLang || "简体中文");
+    setSelectValue($("replyTargetLang"), cfg.replyTargetLang || "English");
+    if ($("replySourceLang")) $("replySourceLang").dataset.prev = $("replySourceLang").value;
+    if ($("replyTargetLang")) $("replyTargetLang").dataset.prev = $("replyTargetLang").value;
 
     markMainModelCombo();
     syncDevicePanel();
     syncSkipRulesPanel();
+    syncReplyPanel();
     refreshDeviceStatus();
     loadCatalog();
   });
@@ -377,6 +391,8 @@ function collect() {
     skipRulesEnabled: $("skipRulesEnabled").checked,
     skipRules: $("skipRules").value,
     replyBallEnabled: $("replyBallEnabled").checked,
+    replySourceLang: $("replySourceLang").value || "简体中文",
+    replyTargetLang: $("replyTargetLang").value || "English",
     uiLang: uiLang
   };
 }
@@ -415,6 +431,46 @@ function syncSkipRulesPanel() {
   panel.style.display = on ? "" : "none";
 }
 if ($("skipRulesEnabled")) $("skipRulesEnabled").addEventListener("change", syncSkipRulesPanel);
+
+// The reply language pair belongs to the reply ball, so hide it when the ball
+// is off. Selecting the same language on both sides swaps the other side,
+// keeping source and target always distinct (mirrors content.js).
+function syncReplyPanel() {
+  const panel = $("replyPanel");
+  if (!panel) return;
+  const on = $("replyBallEnabled") ? $("replyBallEnabled").checked : false;
+  panel.style.display = on ? "" : "none";
+}
+function onReplyLangChange(which) {
+  const src = $("replySourceLang");
+  const dst = $("replyTargetLang");
+  if (!src || !dst) return;
+  // If the new pick equals the other side, take that side's previous value
+  // (a natural swap). prev is refreshed after every change/swap.
+  if (src.value === dst.value) {
+    if (which === "src") dst.value = src.dataset.prev;
+    else src.value = dst.dataset.prev;
+  }
+  src.dataset.prev = src.value;
+  dst.dataset.prev = dst.value;
+}
+if ($("replyBallEnabled")) $("replyBallEnabled").addEventListener("change", syncReplyPanel);
+if ($("replySourceLang")) {
+  $("replySourceLang").dataset.prev = "简体中文";
+  $("replyTargetLang").dataset.prev = "English";
+  $("replySourceLang").addEventListener("change", () => onReplyLangChange("src"));
+  $("replyTargetLang").addEventListener("change", () => onReplyLangChange("dst"));
+}
+if ($("replySwap")) {
+  $("replySwap").addEventListener("click", () => {
+    const src = $("replySourceLang");
+    const dst = $("replyTargetLang");
+    if (!src || !dst) return;
+    const t = src.value; src.value = dst.value; dst.value = t;
+    src.dataset.prev = src.value;
+    dst.dataset.prev = dst.value;
+  });
+}
 
 async function refreshDeviceStatus() {
   const el = $("deviceStatus");

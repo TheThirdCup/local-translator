@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format is based on 
 
 ---
 
+## [1.5.9] - 2026-12-18
+
+### Added / 新增
+
+- The reply helper now supports selectable source and target languages (11 options, default Chinese → English). Both the settings popup and the on-page panel offer two dropdowns plus a swap button; picking the same language on both sides swaps the other one, so the pair can never be identical. The choice is stored locally and shared between the two UIs. The background `translate-reply` message carries both languages and applies an explicit "translate from X into Y" instruction.
+- 回复助手现在支持自选源语言和目标语言（11 种，默认中文 → 英文）。设置面板和弹窗里都有两个下拉加一个互换按钮；选到相同语言时另一侧会自动交换，因此两者永远不相同。选择存本地，两处界面共享。后台新增 `translate-reply` 消息携带两种语言，并下发明确的"从 X 译到 Y"指令。
+- Added an **AI polish** button beside Copy in the reply panel. One click polishes the original and the translation together as a matched pair (single numbered request), so both improve while staying in one-to-one correspondence and consistent in tone. The polished original is shown in a labelled block above the polished translation so you can see exactly what changed; Copy copies the polished translation. Disabled during the request, cancelled by the panel-reset token, and cleared with the panel.
+- 复制按钮旁新增 **AI 润色** 按钮。点击后把原文和译文作为一对一起润色（单次编号请求），保持一一对应、语气统一；润色后的原文显示在译文上方并带标签，方便看出改了什么，复制按钮复制润色后的译文。请求期间按钮禁用，关闭弹窗时由 token 作废并清空。
+
+### Changed / 变更
+
+- Redesigned the reply panel: gradient header with icon and language hint, rounded input with a focus ring, a primary Translate button and a subtle Copy button, and the translation shown in a labelled card. Dark mode restyled to match.
+- 重新设计回复弹窗：渐变头部带图标和语言提示、圆角输入框和聚焦描边、主色翻译按钮与浅色复制按钮、译文放进带标签的卡片；深色模式同步适配。
+
+### Fixed / 修复
+
+- Closing the reply panel now resets it to a fresh state: input, translation and copy button are cleared, so reopening never shows the previous content. Any in-flight translation is cancelled by a token so a late result can't refill the cleared panel.
+- 关闭回复弹窗现在会重置为初始状态：清空输入、译文和复制按钮，再次打开不会残留上次内容。进行中的翻译通过 token 作废，迟到的结果无法回填到已清空的弹窗。
+- The reply panel now always follows the current UI language. Opening it re-reads the saved language from storage and redraws every label, so switching the tool to English no longer leaves the panel in Chinese (the storage change event can be missed on an already-loaded page). The ball and panel icon also localize (文 / A).
+- 回复弹窗现在始终跟随当前界面语言：打开时从本地存储重读语言并重绘所有文案，因此把工具切换成英文后弹窗不会再停留在中文（已加载的页面可能收不到存储变更事件）。悬浮球和弹窗图标也随语言切换（文 / A）。
+
+---
+
 ## [1.5.8] - 2026-12-18
 
 ### Fixed / 修复
