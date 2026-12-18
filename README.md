@@ -4,7 +4,7 @@
 <p align="center">Chrome &amp; Edge · Manifest V3 · <a href="LICENSE">MIT</a> · <a href="https://thethirdcup.github.io/">The Third Cup</a></p>
 <p align="center"><b>English</b> · <a href="README.zh-CN.md">简体中文</a>　|　<a href="https://github.com/TheThirdCup/local-translator/releases/tag/v1.5.10">Download v1.5.10</a> · <a href="CHANGELOG.md">What's new</a></p>
 
-![English and Chinese text together, with the reply helper showing both sides of an edited reply](docs/images/reading.webp)
+![English and Chinese text together, with the reply helper showing both sides of an edited reply](docs/images/reading-en.webp)
 
 You're halfway through an article and want to check a sentence. Select it, or translate the page starting where you're reading. When you're ready to comment, draft a reply in your own language and compare both versions before copying it.
 
@@ -36,7 +36,7 @@ The interface language, page target and reply language pair are independent. You
 
 | Translation | Connection | Advanced |
 | :---: | :---: | :---: |
-| ![Page and reply preferences](docs/images/general.webp) | ![Example API and model settings](docs/images/connection.webp) | ![On-device translation and exclusions in dark mode](docs/images/advanced.webp) |
+| ![Page and reply preferences](docs/images/general-en.webp) | ![Example API and model settings](docs/images/connection-en.webp) | ![On-device translation and exclusions in dark mode](docs/images/advanced-en.webp) |
 
 *Screenshots use sample settings. The popup follows the system light or dark theme.*
 
