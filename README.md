@@ -1,7 +1,7 @@
 <p align="center"><img src="icons/icon128.png" width="68" alt=""></p>
 <h1 align="center">Local Translator</h1>
 <p align="center"><strong>Read in two languages. Write back in your own words.</strong></p>
-<p align="center">Chrome &amp; Edge · Manifest V3 · <a href="LICENSE">MIT</a> · <a href="https://thethirdcup.github.io/">The Third Cup</a></p>
+<p align="center">Chrome &amp; Edge · Manifest V3 · <a href="LICENSE">MIT</a> · <a href="https://thethirdcup.org/">The Third Cup</a></p>
 <p align="center"><b>English</b> · <a href="README.zh-CN.md">简体中文</a>　|　<a href="https://github.com/TheThirdCup/local-translator/releases/tag/v1.5.10">Download v1.5.10</a> · <a href="CHANGELOG.md">What's new</a></p>
 
 ![English and Chinese text together, with the reply helper showing both sides of an edited reply](docs/images/reading-en.webp)

@@ -1,7 +1,7 @@
 <p align="center"><img src="icons/icon128.png" width="68" alt=""></p>
 <h1 align="center">Local Translator · 本地翻译</h1>
 <p align="center"><strong>读文章时对照原文，写回复时保留自己的语气。</strong></p>
-<p align="center">Chrome 与 Edge · Manifest V3 · <a href="LICENSE">MIT 许可</a> · <a href="https://thethirdcup.github.io/">第三杯咖啡馆</a></p>
+<p align="center">Chrome 与 Edge · Manifest V3 · <a href="LICENSE">MIT 许可</a> · <a href="https://thethirdcup.org/">第三杯咖啡馆</a></p>
 <p align="center"><a href="README.md">English</a> · <b>简体中文</b>　|　<a href="https://github.com/TheThirdCup/local-translator/releases/tag/v1.5.10">下载 v1.5.10</a> · <a href="CHANGELOG.md">更新日志</a></p>
 
 ![左侧对照阅读英文原文与中文译文，右侧核对润色后的中英文回复](docs/images/reading.webp)
